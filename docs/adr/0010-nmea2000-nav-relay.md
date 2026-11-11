@@ -142,7 +142,8 @@ The staleness window comes from the `freshness` authority, using each PGN's nomi
 - **At most `MAX_DESTINATIONS` (4, provisional) at once.** The node never broadcasts and never
   multicasts.
 - **Lifetime (ruling R1):** held in memory only. A restart or teardown clears it, and the
-  operator picks again after a restart.
+  operator picks again after a restart. *(Replaced by A7: kept in site state, resumed after a
+  restart once the same device checks again.)*
 
 ### D5 — Contract 0.10.0 (additive)
 
@@ -207,7 +208,8 @@ The rule is amended to name it, so the exception is a recorded deal (§6), not a
    on the NMEA 2000 bus would need its own ADR, a safety review and an independent hardware kill.
 2. **Rung 3 (first write to an unowned device is confirmed):** nothing is sent until an operator
    picks a host and confirms. Nothing is sent on start, after a restart (R1), on a scan, or on a
-   timer.
+   timer. *(A7: after a restart, only to a destination an operator confirmed before it, once
+   the same device checks again.)*
 3. **Rung 4:** D7's warning travels with the action.
 4. **Rung 9 (one writer):** one sender thread, owned by `nav-relay`. A changed destination list
    is handed over through one interface object, as with site-survey's `ScanSlot`.
@@ -232,7 +234,7 @@ The rule is amended to name it, so the exception is a recorded deal (§6), not a
 - **R1 — Destination lifetime.** *Proposed:* memory only. After a restart the operator picks
   again. The alternative: persist it under the registry's `site/` and resume after a restart only
   if the neighbour table still shows the recorded MAC at that address. That is more convenient,
-  but the node would then start sending without anyone present.
+  but the node would then start sending without anyone present. *(Replaced by A7, 2026-11-10.)*
 - **R2 — Staleness window for nav fields.** `freshness.stale_after(0.1)` is clamped to its
   5 s floor. A vessel at 10 kn moves about 25 m in 5 s. *Proposed:* add one named bound to the
   authority, `RAPID_MIN_S = 1.0`, used through `stale_after(period_s, floor=RAPID_MIN_S)`, so
@@ -462,3 +464,35 @@ Sources 16 and 90 send true heading. The operator needs heading in the feed.
 - **Unchanged:** R3 for every other PGN, the staleness windows, and the dashboard's
   several-sources warning. The panel's "selected" mark follows the new pick.
 - **Versions:** no contract change. nav-relay release 0.7.0.
+
+### A7 — Destinations survive a restart (operator, 2026-11-10; replaces R1)
+
+The operator wants the node to resume sending to the last confirmed destination when it powers
+up on a bus, until they stop it. R1 kept destinations in memory only, and named this as the
+alternative. Its cost is that the node starts sending with nobody present. The operator accepts
+that cost. The check below keeps the send pointed at the device that was confirmed.
+
+- **The record:** every confirmed Send and every Stop saves the destination table (address,
+  port, who picked it, and its identity: the MAC from the scan, or the tailnet peer's node
+  name) to `nav-relay.destinations.json` in the registry's `site/` directory, through the
+  `DestinationRecord` seam. Writes are atomic and the file is capped. A missing, unreadable or
+  malformed file means nothing resumes (rule 10). Teardown wipes `site/`, so a node moved to
+  a new site sends to nobody until someone picks again.
+- **Resuming (rung 3 restated):** after a restart each recorded destination waits and is sent
+  nothing. It resumes once `resume_problem` passes: everything a new pick must pass
+  (`destination_problem`), plus the same device. For a tailnet peer, the same node name holds the
+  address in a fresh peer table, which comes within seconds of boot. For a site host, the same
+  MAC is at the address in a scan. Site-survey scans only when an operator asks (ADR-0007), so
+  a site destination resumes on the first scan after boot, not on its own. A different device at
+  the address keeps it waiting. Nothing new is sent to it.
+- **Forgetting:** only Stop, one host or all of them, including any still waiting, and teardown.
+  A new Send to the same host and port replaces its record.
+- **Warning (D7):** the Send warning adds "It resumes after a restart once the same device is
+  seen again, until you stop it." It is still may-disturb and still confirmed.
+- **Not changed:** the bus is never written; a datagram still goes out each period whether or
+  not the bus has data (GGA quality 0 without a fix); `MAX_DESTINATIONS`.
+- **Not shown yet:** a destination still waiting doesn't appear in `nav/status`, because that
+  needs an additive contract field. The journal logs both the wait and the resume.
+- **Versions:** no contract change. nav-relay release 0.8.0, inward 0.3.0
+  (`RecordedDestination`, `DestinationRecord`, `resume_problem`, `Destination.peer`,
+  `DestinationTable.recorded()`). Dashboard 0.15.3 (warning text).

@@ -8,10 +8,10 @@
 Bridge between a vessel's NMEA 2000 bus and an NMEA 0183 reader on the site LAN (ADR-0010). It is the only module that touches the CAN link and the only one that sends nav data.
 
 - **Reading:** a core reader thread reads `n2k0` (a Kvaser Leaf Lite v2 on the mainline `kvaser_usb` driver), only while the link is up (listen-only if the adapter offers it, normal mode otherwise; ADR-0010 A3). Kernel filters pass exactly four PGNs (129025 position, 129026 COG/SOG, 127250 heading, 126992 time), and the reader keeps the latest reading per (PGN, source).
-- **Sending:** a core sender thread runs every `OUTPUT_PERIOD_S` and sends one UDP datagram (`$GPGGA`, `$HCHDT` when a true heading is known, `$GPVTG`, `$GPZDA` when the bus time is fresh; the receiver's format, ADR-0010 A4) to each destination an operator picked from the last site scan.
+- **Sending:** a core sender thread runs every `OUTPUT_PERIOD_S` and sends one UDP datagram (`$GPGGA`, `$HCHDT` when a true heading is known, `$GPVTG`, `$GPZDA` when the bus time is fresh; the receiver's format, ADR-0010 A4) to each destination an operator picked from the last site scan or the tailnet peers.
 - **When data is stale:** a field older than its freshness window is not sent. Position falls back to GGA quality 0 with empty position fields; a stale course and speed to VTG mode `N`; a magnetic-only heading is not sent.
 - **Never transmits on the NMEA 2000 bus** (spec §11 rung 8): the seam has no send. The link is listen-only when the adapter offers it; in normal mode the controller ACKs frames but nothing sends one (ADR-0010 A3).
-- **Memory only:** nothing is persisted. A restart sends to nobody until an operator picks again (R1).
+- **Kept across restarts (ADR-0010 A7):** every confirmed Send and every Stop saves the destinations to `nav-relay.destinations.json` in the site state directory (teardown wipes it). After a restart each one waits, sending nothing, until it checks again: the same tailnet peer (node name) at its address in a fresh peer table, or the same MAC at its address in a scan. Only Stop forgets one.
 
 ## Interfaces
 
@@ -23,18 +23,18 @@ topics/types are local to this module and defined by its own `interface/`.
 - **Consumes — inward (core → features):** `NavState` (latest readings and link report, written by core's reader), `DestinationTable` (sends recorded by core's sender)
 - **Produces — outward (to the bus):** `nav/destination-result` (`NavDestinationResult`, every request), `nav/status` (`NavStatus`, every tick) — conforms to the ecosystem contract (`interfaces/` v0.10.0). The sentences themselves never ride the bus (§6: data plane).
 - **Produces — inward (features → core):** destinations into the `DestinationTable`
-- **Versions (spec §4 dual versioning):** release `VERSION` 0.3.0; inward
-  contract `__version__` 0.2.0. Both live in `interface/__init__.py`; see
+- **Versions (spec §4 dual versioning):** release `VERSION` 0.8.0; inward
+  contract `__version__` 0.3.0. Both live in `interface/__init__.py`; see
   `interface/README.md`.
 
 ## Features
 
 | Feature | Status | Built on interface | Notes |
 |---------|--------|--------------------|-------|
-| `sender` | enabled | 0.2.0 | Adds a destination only if `destination_problem` passes against the last `SiteHosts`, or for a tailnet address the fresh `TailnetPeers` (A2), up to `MAX_DESTINATIONS`; stops one or all. A `NavDestinationResult` for every request. |
+| `sender` | enabled | 0.3.0 | Adds a destination only if `destination_problem` passes against the last `SiteHosts`, or for a tailnet address the fresh `TailnetPeers` (A2), up to `MAX_DESTINATIONS`; stops one or all. A `NavDestinationResult` for every request. Saves the table through `DestinationRecord` and resumes recorded destinations once `resume_problem` passes (A7). |
 | `status` | enabled | 0.1.0 | On each tick: link, `current_fix` (exactly what the sender would send now), sources with the selected one marked, destinations with sent counts and last error. |
 
-Core: `n2k.py` (NMEA 2000 decode, kernel filters), `nmea0183.py` (sentences), `socketcan_source.py` (the `NavSource` adapter), `udp_sink.py` (the `SentenceSink` adapter), `workers.py` (reader and sender threads; started only by `build(spawn=…)`, which main's serve passes).
+Core: `n2k.py` (NMEA 2000 decode, kernel filters), `nmea0183.py` (sentences), `socketcan_source.py` (the `NavSource` adapter), `udp_sink.py` (the `SentenceSink` adapter), `destination_record.py` (the `DestinationRecord` adapter, A7), `workers.py` (reader and sender threads; started only by `build(spawn=…)`, which main's serve passes).
 
 ## Rules for agents working here
 

@@ -148,8 +148,10 @@ def compose(bus: Bus, overlay_source=None, clock: Callable[[], float] = time.mon
         sub, pub, dashboard_host, dashboard_port, fallback, admin_cred, actions, surface,
         invoke=lambda topic, payload, requires: invoke(node, topic, payload, requires),
         restart=restart)
-    nav_registry, *node.nav = nav_relay.build(sub, pub, nav_source, nav_sink, clock,
-                                              nav_spawn, nav_stop)
+    nav_registry, *node.nav = nav_relay.build(
+        sub, pub, nav_source, nav_sink, clock, nav_spawn, nav_stop,
+        # The destination record is site state: teardown wipes it (ADR-0010 A7).
+        state_dir=os.path.join(config_root, "site") if config_root else None)
     gateway_config = node.config.owner_view("tailnet-gateway") if node.config else None
     node.registries = [
         tailnet_gateway.build(sub, pub, overlay_source, config=gateway_config,

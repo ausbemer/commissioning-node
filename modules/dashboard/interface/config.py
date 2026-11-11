@@ -139,6 +139,7 @@ NAV_OPERATIONS = {
              "Sends this vessel's position, speed, course and heading to the chosen host as "
              "NMEA 0183 over UDP, five times a second. To a site host it goes unencrypted, and anyone "
              "on the site LAN can read it; to a tailnet peer it stays inside the tailnet. "
+             "It resumes after a restart once the same device is seen again, until you stop it. "
              "Check the device expects it before you send."),
     "stop": ("/actions/nav/stop", None),
 }

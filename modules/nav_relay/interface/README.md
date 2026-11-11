@@ -18,7 +18,8 @@ package: `from ..interface import MODULE, Feature, …`.
 | `current_fix` | 0.1.0 | THE policy for what may be sent: freshness through `freshness` (`RAPID_MIN_S`), lowest fresh source per PGN (for the heading, one that gives a true heading first, ADR-0010 A6), magnetic → true only with a fresh variation. Returns the contract's `NavFix` and `NavFeedSource`s |
 | `destination_problem` | 0.1.0 | THE rule for who may receive: a host from the last scan, on a scanned network, not this node, not a broadcast/multicast address; or (0.2.0, optional `peers`) a tailnet address exactly one peer of a fresh peer table holds (ADR-0010 A2) |
 | `tailnet_peer` | 0.2.0 | The node name of the one peer holding a tailnet address, or None |
-| `Destination`, `DestinationTable` | 0.1.0 | Where nav data goes (≤ `MAX_DESTINATIONS`), memory only. The `sender` feature adds and removes; core's sender records sends |
+| `Destination`, `DestinationTable` | 0.1.0 | Where nav data goes (≤ `MAX_DESTINATIONS`), in memory. The `sender` feature adds and removes; core's sender records sends. 0.3.0: `Destination.peer`, `DestinationTable.recorded()` |
+| `RecordedDestination`, `DestinationRecord` (protocol), `resume_problem` | 0.3.0 | A confirmed destination kept across restarts with its identity (MAC or peer name); the on-disk seam (`load`, `save`; adapter `core/destination_record.py`); THE rule for resuming one: `destination_problem` plus the same device (ADR-0010 A7) |
 | `ALLOWLIST`, `NOMINAL_PERIOD_S`, `PGN_*` | 0.1.0 | The crossing allowlist (§6) and each PGN's nominal period |
 | `INTERFACE`, `LINK_*`, `OUTPUT_PERIOD_S`, `DEFAULT_PORT`, `MAX_*` | 0.1.0 | The link name ops gives the adapter; link states; provisional constants (`tools/ledgers/nav-relay/`) |
 

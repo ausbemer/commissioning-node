@@ -523,3 +523,71 @@ def test_the_send_picker_offers_tailnet_peers_without_a_scan() -> None:
     assert "<b>x</b>" not in html and "&lt;b&gt;x&lt;/b&gt;" in html
     html = OverviewPage().render({**snap, "viewer": {"csrf": "t"}})
     assert "Nothing to send to yet" in html
+
+
+# -- the destination record (ADR-0010 A7) ---------------------------------------------------------
+
+def boot(root):
+    """A node with a site state directory, as at power-up: same root, fresh process."""
+    clock, source, sink = Clock(), FakeSource(), FakeSink()
+    overlay = FakeOverlay(OverlaySnapshot(hostname="cn-01", connected=True, addresses=["100.64.0.7"]))
+    node = main.compose(Bus(), overlay_source=overlay, clock=clock, dashboard_port=0,
+                        config_root=str(root), nav_source=source, nav_sink=sink)
+    reader, sender = node.nav
+    return node, clock, sink, sender
+
+
+def test_a_tailnet_destination_resumes_after_a_restart_once_the_same_peer_shows(tmp_path) -> None:
+    node, _, _, _ = boot(tmp_path)
+    node.bus.publish(interfaces.TAILNET_PEERS, peers(("tablet", TABLET)).model_dump())
+    assert ask(node, "send", address=TABLET)[0]
+    assert (tmp_path / "site" / "nav-relay.destinations.json").is_file()
+
+    node, _, sink, sender = boot(tmp_path)                       # power cycle
+    sender.step()
+    assert sink.sent == []                                       # nothing until it checks again
+    node.bus.publish(interfaces.TAILNET_PEERS, peers(("someone-else", TABLET)).model_dump())
+    sender.step()
+    assert sink.sent == []                                       # same address, different device
+    node.bus.publish(interfaces.TAILNET_PEERS, peers(("tablet", TABLET)).model_dump())
+    sender.step()
+    (address, port, _), = sink.sent
+    assert (address, port) == (TABLET, 2947)
+
+
+def test_a_site_destination_resumes_only_with_the_same_mac_in_a_scan(tmp_path) -> None:
+    node, _, _, _ = boot(tmp_path)
+    node.bus.publish(interfaces.SITE_HOSTS, hosts(PLOTTER).model_dump())
+    assert ask(node, "send")[0]
+
+    node, _, sink, sender = boot(tmp_path)
+    other = hosts(PLOTTER)
+    other.hosts[0].mac = "02:00:00:00:00:99"
+    node.bus.publish(interfaces.SITE_HOSTS, other.model_dump())
+    sender.step()
+    assert sink.sent == []
+    node.bus.publish(interfaces.SITE_HOSTS, hosts(PLOTTER).model_dump())
+    sender.step()
+    assert [s[:2] for s in sink.sent] == [(PLOTTER, 2947)]
+
+
+def test_stop_forgets_even_a_destination_still_waiting(tmp_path) -> None:
+    node, _, _, _ = boot(tmp_path)
+    node.bus.publish(interfaces.TAILNET_PEERS, peers(("tablet", TABLET)).model_dump())
+    ask(node, "send", address=TABLET)
+    node, _, sink, sender = boot(tmp_path)
+    assert ask(node, "stop", address=None)[0]                    # stop all, before it resumed
+    assert not (tmp_path / "site" / "nav-relay.destinations.json").exists()
+    node, _, sink, sender = boot(tmp_path)
+    node.bus.publish(interfaces.TAILNET_PEERS, peers(("tablet", TABLET)).model_dump())
+    sender.step()
+    assert sink.sent == []
+
+
+def test_a_malformed_record_resumes_nothing(tmp_path) -> None:
+    (tmp_path / "site").mkdir()
+    (tmp_path / "site" / "nav-relay.destinations.json").write_text("{not json")
+    node, _, sink, sender = boot(tmp_path)
+    node.bus.publish(interfaces.TAILNET_PEERS, peers(("tablet", TABLET)).model_dump())
+    sender.step()
+    assert sink.sent == []

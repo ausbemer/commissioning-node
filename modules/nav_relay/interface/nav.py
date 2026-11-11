@@ -22,6 +22,8 @@ import threading
 from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
+from pydantic import BaseModel, ConfigDict
+
 from freshness import RAPID_MIN_S, is_fresh
 from interfaces import NavDestinationState, NavFeedSource, NavFix, SiteHosts, TailnetPeers
 
@@ -255,6 +257,35 @@ def destination_problem(address: str | None, port: int, hosts: SiteHosts | None,
     return None
 
 
+class RecordedDestination(BaseModel):
+    """A destination an operator confirmed, kept across restarts (ADR-0010 A7). Module-internal:
+    it is never on the bus. It resumes only when its identity checks again: a site host by
+    `mac` at `address` in a scan, a tailnet peer by `peer` (node name) at `address`."""
+    model_config = ConfigDict(extra="ignore")
+    address: str
+    port: int
+    mac: str | None = None
+    peer: str | None = None
+    requested_by: str
+
+
+def resume_problem(rec: RecordedDestination, hosts: SiteHosts | None,
+                   peers: TailnetPeers | None) -> str | None:
+    """Why a recorded destination may not resume now, or None (ADR-0010 A7). Everything a new
+    pick must pass (`destination_problem`), and the same device: the same tailnet peer, or the
+    same MAC at that address in the last scan. A site record without a MAC never resumes."""
+    problem = destination_problem(rec.address, rec.port, hosts, peers)
+    if problem:
+        return problem
+    if ipaddress.IPv4Address(rec.address) in TAILNET_V4:
+        name = tailnet_peer(rec.address, peers)
+        return None if rec.peer and name == rec.peer else f"{rec.address} is now {name}, not {rec.peer}"
+    host = next(h for h in hosts.hosts if h.address == rec.address)
+    if rec.mac and host.mac and host.mac.lower() == rec.mac.lower():
+        return None
+    return f"{rec.address} is now {host.mac or 'an unknown MAC'}, not {rec.mac}"
+
+
 @dataclass
 class Destination:
     address: str
@@ -265,11 +296,14 @@ class Destination:
     since: float
     sent: int = 0
     last_error: str | None = None
+    #: The tailnet peer's node name, for a tailnet destination (A2). The identity A7 resumes by.
+    peer: str | None = None
 
 
 class DestinationTable:
     """The hosts nav data goes to. The `sender` feature adds and removes. The core sender
-    thread reads and records. Thread-safe. Memory only: a restart clears it (ADR-0010 R1)."""
+    thread reads and records. Thread-safe. In memory; the feature keeps a copy on disk through
+    `DestinationRecord`, and a restart resumes from it only after a re-check (ADR-0010 A7)."""
 
     def __init__(self, max_destinations: int = MAX_DESTINATIONS) -> None:
         self._lock = threading.Lock()
@@ -307,6 +341,13 @@ class DestinationTable:
                 row.sent += error is None
                 row.last_error = error
 
+    def recorded(self) -> list[RecordedDestination]:
+        """What a restart would resume (ADR-0010 A7): every row, with its identity."""
+        with self._lock:
+            return [RecordedDestination(address=d.address, port=d.port, mac=d.mac, peer=d.peer,
+                                        requested_by=d.requested_by)
+                    for d in self._rows.values()]
+
     def states(self) -> list[NavDestinationState]:
         with self._lock:
             return [NavDestinationState(address=d.address, port=d.port, mac=d.mac,
@@ -316,6 +357,20 @@ class DestinationTable:
 
 
 # -- the seams (rule 16) ------------------------------------------------------------------------
+
+@runtime_checkable
+class DestinationRecord(Protocol):
+    """The operator's confirmed destinations on disk (ADR-0010 A7). One adapter:
+    `core/destination_record.py`, in the site-scoped state directory, so teardown wipes it."""
+
+    def load(self) -> list[RecordedDestination]:
+        """What was recorded; empty when nothing is, or the file is unreadable or malformed."""
+        ...
+
+    def save(self, destinations: list[RecordedDestination]) -> None:
+        """Replace the record (empty deletes it). Raises OSError when it can't."""
+        ...
+
 
 @runtime_checkable
 class NavSource(Protocol):
@@ -348,4 +403,4 @@ __all__ = ["ALLOWLIST", "NOMINAL_PERIOD_S", "PGN_SYSTEM_TIME", "PGN_VESSEL_HEADI
            "LINK_NO_ADAPTER", "LINK_NOT_LISTEN_ONLY", "MAX_SOURCES", "MAX_DESTINATIONS",
            "OUTPUT_PERIOD_S", "DEFAULT_PORT", "Reading", "LinkReport", "NavState",
            "current_fix", "destination_problem", "tailnet_peer", "Destination", "DestinationTable",
-           "NavSource", "SentenceSink"]
+           "NavSource", "SentenceSink", "RecordedDestination", "DestinationRecord", "resume_problem"]
