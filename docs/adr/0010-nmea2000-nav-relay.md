@@ -238,7 +238,7 @@ The rule is amended to name it, so the exception is a recorded deal (§6), not a
   authority, `RAPID_MIN_S = 1.0`, used through `stale_after(period_s, floor=RAPID_MIN_S)`, so
   there is still one formula. The alternative is to accept 5 s.
 - **R3 — Several sources for one PGN.** *Proposed:* lowest fresh source address wins, and the
-  dashboard warns. An operator override (picking a source) comes later if a site needs it.
+  dashboard warns. *(Heading refined by A6: a source that gives a true heading wins first.)* An operator override (picking a source) comes later if a site needs it.
 - **R4 — Sentence set and port.** *Proposed:* RMC + HDT (HDG when only magnetic), UDP port
   2947 by default and editable per destination. Confirm the destination's gpsd version (HDG
   needs a recent gpsd) and that it is started with a `udp://` source.
@@ -445,3 +445,20 @@ the ledger's confirmation is now the receiver's need.
 - **Load:** about 230 bytes per datagram, so at most about 4.6 kB/s to four destinations.
 - **Warning (D7):** now says "five times a second". It is still may-disturb and still confirmed.
 - **Versions:** no contract change. nav-relay release 0.6.0, dashboard 0.15.2 (warning text).
+
+### A6 — A true heading wins the heading pick (operator, 2026-11-10)
+
+On the boat bus four sources send PGN 127250. The lowest, address 2, sends magnetic heading
+with no variation. R3 picked it, so no true heading could be made and no HDT was sent.
+Sources 16 and 90 send true heading. The operator needs heading in the feed.
+
+- **The rule:** for the heading only, the fresh source with the lowest address *that gives a
+  true heading* wins. That means reference true, or magnetic with its own variation. If no
+  fresh source does, R3 applies unchanged: the lowest fresh source wins, and a magnetic-only
+  heading still sends no HDT.
+- **Not done:** sending a magnetic heading as HDT. That would be off by the variation, and it
+  would break rule 5. Also not done: borrowing variation from PGN 127258 or from another
+  source. That is a possible later fallback for a bus with only a magnetic compass.
+- **Unchanged:** R3 for every other PGN, the staleness windows, and the dashboard's
+  several-sources warning. The panel's "selected" mark follows the new pick.
+- **Versions:** no contract change. nav-relay release 0.7.0.

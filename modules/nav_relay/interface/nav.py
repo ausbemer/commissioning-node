@@ -130,10 +130,20 @@ def _deg(rad: float | None) -> float | None:
     return None if rad is None else math.degrees(rad) % 360.0
 
 
+def _gives_true_heading(r: Reading) -> bool:
+    """A heading reading that becomes a true heading: true, or magnetic with its variation."""
+    v = r.values
+    return v.get("heading") is not None and (
+        v.get("reference") == "true"
+        or (v.get("reference") == "magnetic" and v.get("variation") is not None))
+
+
 def current_fix(readings: list[Reading], now: float) -> tuple[NavFix, list[NavFeedSource]]:
     """The values fresh enough to send now, and every source seen.
 
-    Per PGN, the fresh source with the lowest address wins (R3). A stale field is None, never
+    Per PGN, the fresh source with the lowest address wins (R3). For the heading, a source
+    that gives a true heading wins over one that can't, so a magnetic-only compass at a lower
+    address never hides a true heading (ADR-0010 A6). A stale field is None, never
     the last known value (rule 10: fails toward "no fix"). A magnetic course or heading becomes
     true only with a fresh variation.
     """
@@ -141,6 +151,11 @@ def current_fix(readings: list[Reading], now: float) -> tuple[NavFix, list[NavFe
     for r in sorted(readings, key=lambda r: (r.pgn, r.source)):
         if r.pgn not in chosen and _fresh(r, now):
             chosen[r.pgn] = r
+    true_heading = next((r for r in sorted(readings, key=lambda r: r.source)
+                         if r.pgn == PGN_VESSEL_HEADING and _fresh(r, now) and _gives_true_heading(r)),
+                        None)
+    if true_heading is not None:
+        chosen[PGN_VESSEL_HEADING] = true_heading
     sources = [NavFeedSource(pgn=r.pgn, source=r.source, age_s=round(max(0.0, now - r.received_at), 2),
                              selected=chosen.get(r.pgn) is r)
                for r in sorted(readings, key=lambda r: (r.pgn, r.source))]

@@ -243,6 +243,23 @@ def test_the_lowest_fresh_source_wins() -> None:
     assert {(s.source, s.selected) for s in sources} == {(3, False), (7, True), (40, False)}
 
 
+def test_a_true_heading_wins_over_a_lower_magnetic_only_source() -> None:
+    """The boat bus (2026-11-10): source 2 is magnetic with no variation, 16 and 90 are true."""
+    rad = math.radians
+    mag_only = reading(127250, {"heading": rad(100), "deviation": None, "variation": None,
+                                "reference": "magnetic"}, at=100.0, source=2)
+    true16 = reading(127250, {"heading": rad(95), "reference": "true"}, at=100.0, source=16)
+    true90 = reading(127250, {"heading": rad(96), "reference": "true"}, at=100.0, source=90)
+    fix, sources = current_fix([true90, mag_only, true16], 100.2)
+    assert fix.heading_true_deg == pytest.approx(95.0) and fix.heading_mag_deg is None
+    assert {(s.source, s.selected) for s in sources} == {(2, False), (16, True), (90, False)}
+    assert "$HCHDT,95.0,T*" in nmea0183.datagram(fix).decode()
+    # A stale true source doesn't count: back to the lowest fresh one, magnetic only, no HDT.
+    stale16 = reading(127250, {"heading": rad(95), "reference": "true"}, at=90.0, source=16)
+    fix, _ = current_fix([mag_only, stale16], 100.2)
+    assert fix.heading_true_deg is None and fix.heading_mag_deg == pytest.approx(100.0)
+
+
 def test_magnetic_becomes_true_only_with_a_fresh_variation() -> None:
     rad = math.radians
     mag = reading(127250, {"heading": rad(100), "deviation": rad(2), "variation": rad(-5),

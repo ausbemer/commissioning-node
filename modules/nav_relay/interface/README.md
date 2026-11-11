@@ -15,7 +15,7 @@ package: `from ..interface import MODULE, Feature, …`.
 | `SentenceSink` (protocol) | 0.1.0 | The NMEA 0183 seam: `send(address, port, payload)`. Adapter: `core/udp_sink.py` |
 | `Reading`, `LinkReport` | 0.1.0 | One decoded frame (SI units, None for "not available", receive time on the node's monotonic clock); the link's state and why |
 | `NavState` | 0.1.0 | Latest `Reading` per (PGN, source), capped at `MAX_SOURCES`, and the last `LinkReport`. Written by core's reader |
-| `current_fix` | 0.1.0 | THE policy for what may be sent: freshness through `freshness` (`RAPID_MIN_S`), lowest fresh source per PGN, magnetic → true only with a fresh variation. Returns the contract's `NavFix` and `NavFeedSource`s |
+| `current_fix` | 0.1.0 | THE policy for what may be sent: freshness through `freshness` (`RAPID_MIN_S`), lowest fresh source per PGN (for the heading, one that gives a true heading first, ADR-0010 A6), magnetic → true only with a fresh variation. Returns the contract's `NavFix` and `NavFeedSource`s |
 | `destination_problem` | 0.1.0 | THE rule for who may receive: a host from the last scan, on a scanned network, not this node, not a broadcast/multicast address; or (0.2.0, optional `peers`) a tailnet address exactly one peer of a fresh peer table holds (ADR-0010 A2) |
 | `tailnet_peer` | 0.2.0 | The node name of the one peer holding a tailnet address, or None |
 | `Destination`, `DestinationTable` | 0.1.0 | Where nav data goes (≤ `MAX_DESTINATIONS`), memory only. The `sender` feature adds and removes; core's sender records sends |
