@@ -195,7 +195,7 @@ Growth is trigger-driven: nothing here is scheduled until it's needed.
       `MAX_BODY = 16 KiB`. Ledger: `tools/ledgers/admin-auth/` (scrypt N is already there).
 - [ ] `dashboard.interface.models.MAX_PER_KIND = 256`
 - [ ] nav-relay (ADR-0010): `NOMINAL_PERIOD_S`, `freshness.RAPID_MIN_S = 1.0`,
-      `OUTPUT_PERIOD_S = 1.0`, `MAX_SOURCES = 16`, `MAX_DESTINATIONS = 4`, `LINK_CHECK_S = 5.0`,
+      `OUTPUT_PERIOD_S = 0.2` (A5), `MAX_SOURCES = 16`, `MAX_DESTINATIONS = 4`, `LINK_CHECK_S = 5.0`,
       `RCVBUF_BYTES = 64 KiB`. Ledger: `tools/ledgers/nav-relay/` (empty: needs a real bus).
 - [ ] `tailnet_writer`: `REJOIN_BACKOFF_MIN_S = 60`, `REJOIN_BACKOFF_MAX_S = 1800` (ADR-0005 A2);
       `site_networks.IP_TIMEOUT_S = 2.0`.

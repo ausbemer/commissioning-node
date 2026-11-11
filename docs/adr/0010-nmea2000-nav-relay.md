@@ -93,7 +93,7 @@ place, `interface/`.
 > **Superseded in part by Amendment A1 (2026-11-10):** the sentences are now GGA, VTG and HDT.
 > **Reshaped by Amendment A4 (2026-11-10):** GGA, HCHDT, VTG and ZDA, in the receiver's format.
 
-Every `OUTPUT_PERIOD_S` (1.0 s, provisional), a core sender thread sends one UDP datagram per
+Every `OUTPUT_PERIOD_S` (1.0 s, provisional; 0.2 s since A5), a core sender thread sends one UDP datagram per
 destination. The datagram holds:
 
 - **`$GPRMC`**: time and date from PGN 126992 (empty if no fresh system time), status `A`,
@@ -185,7 +185,7 @@ The staleness window comes from the `freshness` authority, using each PGN's nomi
 The warning on "Send nav data here" (rung 4):
 
 > *Sends this vessel's position, speed, course and heading to `<address>:<port>` as unencrypted
-> NMEA 0183 over UDP, once a second. Anyone on the site LAN can read it. Check the device
+> NMEA 0183 over UDP, once a second (five times since A5). Anyone on the site LAN can read it. Check the device
 > expects it before you send.*
 
 The overview gets a **Nav feed** panel showing:
@@ -419,7 +419,7 @@ Sent each second, in this order:
 **Not copied from the script:** hard-coded `N`/`W` and a `0` prefixed to the longitude (wrong
 from 100°); ZDA zone minutes `01`; bare-LF line ends; position noise; whole-degree and
 whole-knot rounding (we keep 0.1, the same field shape). Checksums stay uppercase hex, line ends
-stay CRLF, and the rate stays 1 Hz (`OUTPUT_PERIOD_S`).
+stay CRLF, and the rate stays 1 Hz (`OUTPUT_PERIOD_S`; 5 Hz since A5).
 
 **Fail-safe, unchanged:** a stale position → GGA quality `0` with every field after it empty
 (no placeholders). Stale COG and SOG → VTG mode `N`. No true heading → no HDT. No fresh time →
@@ -429,3 +429,19 @@ no ZDA, and GGA's time is empty.
 weights by HDOP or treats quality 2 as DGPS-corrected is told so by a constant. That matches
 the feed the receiver was built against. PGN 129029 (deferred, see Alternatives) would replace
 the constants with real values. Release 0.5.0, with no contract change.
+
+### A5 — Five sends a second (operator, 2026-11-10)
+
+The operator wants a faster feed: 5 Hz, the rate of the `collab2.py` feed the receiver was
+built against (A4). `OUTPUT_PERIOD_S` goes from 1.0 to 0.2 s. It is still provisional, and
+the ledger's confirmation is now the receiver's need.
+
+- **Inputs keep up:** position (129025) and heading (127250) arrive at about 10 Hz. COG/SOG
+  (129026) arrives at about 4 Hz, so roughly one VTG in five repeats a value. System time (126992)
+  arrives at 1 Hz, but `current_fix` advances it by the local clock since it arrived, so every
+  send carries its own time.
+- **Unchanged:** the staleness windows (they judge inputs, not the send rate), the fail-safe,
+  the sentences (A4), `MAX_DESTINATIONS`, and the sender's wall-clock deadlines.
+- **Load:** about 230 bytes per datagram, so at most about 4.6 kB/s to four destinations.
+- **Warning (D7):** now says "five times a second". It is still may-disturb and still confirmed.
+- **Versions:** no contract change. nav-relay release 0.6.0, dashboard 0.15.2 (warning text).

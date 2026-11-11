@@ -16,7 +16,7 @@ between frames (median, p99, worst), and how many sources send each PGN.
 |----------|-------|-------|-----------------------|
 | `NOMINAL_PERIOD_S` | 129025 0.1, 129026 0.25, 127250 0.1, 126992 1.0 s | `interface/nav.py` | Measured median interval per PGN |
 | `freshness.RAPID_MIN_S` | 1.0 s | `freshness` | p99 interval of 129025 well under it, so no "no fix" flaps on a healthy bus |
-| `OUTPUT_PERIOD_S` | 1.0 s | `interface/nav.py` | The destination's needs (gpsd is fine at 1 Hz) |
+| `OUTPUT_PERIOD_S` | 0.2 s (5 Hz, ADR-0010 A5) | `interface/nav.py` | The receiver's needs: its known-good feed runs at 5 Hz; gpsd is fine at 1 Hz |
 | `MAX_SOURCES` | 16 (PGN, source) pairs | `interface/nav.py` | Sources seen on a real bus × 4 PGNs |
 | `MAX_DESTINATIONS` | 4 | `interface/nav.py` | Operator need; no measurement |
 | `LINK_CHECK_S` | 5.0 s | `core/workers.py` | How fast an unplug must show (≤ one tick) |
