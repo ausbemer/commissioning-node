@@ -343,9 +343,13 @@ check "$CAN_UNIT matches the repo" "$CAN_UNIT missing or differs — re-run the 
   cmp -s "$OPS_DIR/systemd/$CAN_UNIT" "/etc/systemd/system/$CAN_UNIT"
 if [[ -d "/sys/class/net/$CAN_IF" ]]; then
   details="$(ip -details link show dev "$CAN_IF" 2>/dev/null)"
-  # The vessel's bus is never transmitted on (§11 rung 8): a link that isn't listen-only fails.
-  check "$CAN_IF is listen-only" "$CAN_IF is NOT listen-only — nav-relay refuses to read it; sudo systemctl restart commissioning-node-can@$CAN_IF" \
-    grep -q LISTEN-ONLY <<< "$details"
+  # Listen-only if the adapter offers it; normal mode (ACKs frames) is accepted (ADR-0010 A3).
+  if grep -q LISTEN-ONLY <<< "$details"; then pass "$CAN_IF is listen-only"
+  else warn "$CAN_IF is in normal mode: it ACKs frames on the vessel's bus (no listen-only on this adapter, quirks Q-015; ADR-0010 A3)"; fi
+  # udev's record must still want the link unit, or nothing brings the link up (Q-014).
+  check_warn "udev wants commissioning-node-can@$CAN_IF for $CAN_IF" \
+    "udev's record of $CAN_IF does not want commissioning-node-can@$CAN_IF (Q-014) — re-run the installer, then replug the Kvaser" \
+    grep -q "SYSTEMD_WANTS=.*commissioning-node-can@$CAN_IF.service" <<< "$(udevadm info "/sys/class/net/$CAN_IF" 2>/dev/null)"
   check_warn "$CAN_IF is up at 250 kbit/s" "$CAN_IF is not up at 250 kbit/s — sudo systemctl restart commissioning-node-can@$CAN_IF" \
     grep -Eq 'state UP|,UP' <<< "$details"
   check_warn "bitrate 250000" "bitrate is not 250000 (NMEA 2000)" grep -q 'bitrate 250000 ' <<< "$details"

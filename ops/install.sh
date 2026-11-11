@@ -301,18 +301,22 @@ fi
 CHANGED=0
 sync_file "$OPS_DIR/udev/90-commissioning-node-can.rules" "$CAN_UDEV_RULE" 0644
 ((CHANGED)) && act "udevadm control --reload" udevadm control --reload
+# A plugged-in adapter keeps the record the old rule gave it until its next event (Q-014).
+if ((CHANGED)) && [[ -d "/sys/class/net/$CAN_IF" ]]; then
+  act "udevadm trigger $CAN_IF (re-read the rule)" udevadm trigger --action=change --settle "/sys/class/net/$CAN_IF"
+fi
 can_changed=$CHANGED
 CHANGED=0
 sync_file "$OPS_DIR/systemd/$CAN_UNIT" "$UNIT_DIR/$CAN_UNIT" 0644
 ((CHANGED)) && act "systemctl daemon-reload" systemctl daemon-reload
 if [[ -d "/sys/class/net/$CAN_IF" ]]; then
   if ((CHANGED || can_changed)) || ! systemctl is-active --quiet "commissioning-node-can@$CAN_IF.service"; then
-    act "restart commissioning-node-can@$CAN_IF (250 kbit/s, listen-only)" systemctl restart "commissioning-node-can@$CAN_IF.service"
+    act "restart commissioning-node-can@$CAN_IF (250 kbit/s, listen-only if offered)" systemctl restart "commissioning-node-can@$CAN_IF.service"
   else
-    ok "$CAN_IF up, listen-only (commissioning-node-can@$CAN_IF active)"
+    ok "$CAN_IF up (commissioning-node-can@$CAN_IF active)"
   fi
 else
-  echo "    note: no $CAN_IF yet; plugging in the Kvaser names it and brings it up listen-only"
+  echo "    note: no $CAN_IF yet; plugging in the Kvaser names it and brings it up (listen-only if offered)"
 fi
 
 # ---------------------------------------------------------------------------------------

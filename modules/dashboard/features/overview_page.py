@@ -608,7 +608,7 @@ def _site_map(snapshot: dict, status: dict, cameras: list[dict], name: str, now:
 # -- the nav feed (ADR-0010 D7) ----------------------------------------------------------------
 
 _PGN_NAMES = {129025: "Position", 129026: "COG & SOG", 127250: "Heading", 126992: "System time"}
-_LINK_CHIPS = {"up": ("ok", "Listening (listen-only)"), "down": ("warn", "Link down"),
+_LINK_CHIPS = {"up": ("ok", "Listening"), "down": ("warn", "Link down"),
                "no-adapter": ("warn", "No adapter"), "not-listen-only": ("crit", "Not listen-only: not read")}
 
 
@@ -646,7 +646,7 @@ def _fix_facts(fix: dict) -> list[tuple[str, str]]:
         heading += _age(fix.get("heading_age_s"))
     utc = fix.get("utc")
     clock = (f'<span class="mono">{escape(time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(utc)))} UTC</span>'
-             if utc is not None else '<span class="muted">no system time on the bus: GGA time left empty</span>')
+             if utc is not None else '<span class="muted">no system time on the bus: GGA time left empty, no ZDA</span>')
     return [("Position", position), ("Speed, course", motion), ("Heading", heading), ("Bus time", clock)]
 
 

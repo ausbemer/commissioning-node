@@ -2,7 +2,7 @@
 
 - **Reader:** takes allowlisted frames off the `NavSource`, decodes them, and keeps the latest
   per (PGN, source) in `NavState`. Every `LINK_CHECK_S` it re-checks the link, so a link that
-  vanished, went down or lost listen-only stops being read.
+  vanished or went down stops being read.
 - **Sender:** every `OUTPUT_PERIOD_S`, on wall-clock deadlines rather than the tick (§8.8), it
   asks `current_fix` what is fresh and sends one datagram to each destination, recording how each
   send went. While there are no destinations it encodes and sends nothing (§8.8).

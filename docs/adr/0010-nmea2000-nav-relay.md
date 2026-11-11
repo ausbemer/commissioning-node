@@ -70,6 +70,9 @@ A field holding the standard's "not available" sentinel (`0x7FFF…`/`0xFFFF…`
 a value. The PGN is taken from the 29-bit ID (`(id >> 8) & 0x3FFFF`; all four are PDU2), and the
 source address from its low byte.
 
+> **Amended by A3 (2026-11-10):** guard 1 is now "listen-only if the adapter offers it". An
+> adapter without it is run in normal mode and ACKs frames; guards 2 and 3 still hold.
+
 **Outbound to the NMEA 2000 bus: nothing, ever.** Rung 8 makes transmitting on a
 safety-critical medium its own ADR, with a hardware kill. Three independent guards hold this:
 
@@ -88,6 +91,7 @@ place, `interface/`.
 ### D3 — What goes out (the data plane)
 
 > **Superseded in part by Amendment A1 (2026-11-10):** the sentences are now GGA, VTG and HDT.
+> **Reshaped by Amendment A4 (2026-11-10):** GGA, HCHDT, VTG and ZDA, in the receiver's format.
 
 Every `OUTPUT_PERIOD_S` (1.0 s, provisional), a core sender thread sends one UDP datagram per
 destination. The datagram holds:
@@ -317,6 +321,9 @@ The rule is amended to name it, so the exception is a recorded deal (§6), not a
 
 ### A1 — GGA, VTG and HDT only (operator, 2026-11-10)
 
+> **Reshaped by A4 (2026-11-10):** ZDA is added back, HDT's talker is `HC`, GGA fills its
+> placeholder fields with quality `2`, and VTG's mode is `D`.
+
 The operator wants the node to send `$GPGGA`, `$GPVTG` and `$HEHDT`, and nothing else. This
 replaces D3's sentence list and ruling R4. `$GPRMC` and `$HCHDG` are no longer sent.
 
@@ -365,3 +372,60 @@ couldn't be picked. The operator asked for tailnet addresses in the Send drop-do
 - **Versions:** no contract change. Only `NavDestination`'s docstring names the wider check.
   nav-relay release 0.3.0 (inward 0.2.0: `destination_problem(peers=)`, `tailnet_peer`).
   Dashboard 0.15.0 (`PeerDirectory.tailnet_hosts()`).
+
+### A3 — Normal mode when the adapter has no listen-only (operator, 2026-11-10)
+
+The node's Leaf Light v2 (firmware 4.23.589) doesn't offer listen-only through `kvaser_usb`
+(quirks Q-015), so D2's guard 1 kept `n2k0` down and nav data never flowed. The operator
+ruled: run it without listen-only. Their evidence: they have used this adapter on live
+NMEA 2000 buses hundreds of times with no issues.
+
+- **The link unit** asks for listen-only first. If the driver refuses, it brings the link up at
+  250 kbit/s in normal mode and says so in its journal. An adapter that offers listen-only
+  still gets it.
+- **What normal mode means:** the controller ACKs every frame it receives, and sends error
+  frames (and can go error-passive, then bus-off) when it sees errors, like any node on the bus.
+  It sends no data frame: guard 2 (no send in code, tested) is unchanged. NMEA 2000 is fixed at
+  250 kbit/s, so a wrong bitrate, the usual way a listener disturbs a bus, can't come from
+  configuration.
+- **nav-relay** reads an up link in either mode (rung 13 still checks it is up and is CAN).
+  It logs the mode when it changes. `"not-listen-only"` is no longer produced (open vocabulary,
+  kept in the contract).
+- **The doctor** WARNs on normal mode instead of FAILing (guard 3 becomes a visible check).
+- **The dashboard** chip for `"up"` reads "Listening". The mode isn't on the bus; putting it
+  there is an additive contract field, not done here.
+- **Not changed:** TX of data frames still needs its own ADR, safety review and hardware kill
+  (rung 8).
+- **Versions:** no contract change. nav-relay release 0.4.0. Dashboard text only.
+
+### A4 — The receiver's sentence format (operator, 2026-11-10)
+
+The operator pointed to the string builders in their `collab2.py` "mothership" script, the feed
+their receiving system already accepts, as the format to send. The script is a simulator. It
+reads one fix from the Kvaser, then dead-reckons from keyboard input and adds position noise,
+over serial at 5 Hz. Its sentence shapes are adopted. Its simulation and its bugs are not.
+
+Sent each second, in this order:
+
+- **`$GPGGA`**: time `hhmmss.s`, lat/lon, quality `2`, then the script's fixed satellites (28),
+  HDOP (0.61), altitude (-24.72 M) and geoid separation (-33.13 M). Those four come from no PGN
+  read (D2). They are placeholders (`nmea0183.GGA_PLACEHOLDERS`), not measurements, and are
+  sent only with a fresh position.
+- **`$HCHDT`** (was `$HEHDT`): same rule. True heading, or magnetic + a fresh variation.
+- **`$GPVTG`**: COG true, SOG in knots (0.1) and km/h (0.01), mode `D`.
+- **`$GPZDA`** (back from A1): time, day, month, year, zone `00,00`, when PGN 126992 is fresh.
+  This also gives the destination its date, which GGA can't.
+
+**Not copied from the script:** hard-coded `N`/`W` and a `0` prefixed to the longitude (wrong
+from 100°); ZDA zone minutes `01`; bare-LF line ends; position noise; whole-degree and
+whole-knot rounding (we keep 0.1, the same field shape). Checksums stay uppercase hex, line ends
+stay CRLF, and the rate stays 1 Hz (`OUTPUT_PERIOD_S`).
+
+**Fail-safe, unchanged:** a stale position → GGA quality `0` with every field after it empty
+(no placeholders). Stale COG and SOG → VTG mode `N`. No true heading → no HDT. No fresh time →
+no ZDA, and GGA's time is empty.
+
+**Cost:** quality `2` and the placeholder HDOP claim more than the node knows. A receiver that
+weights by HDOP or treats quality 2 as DGPS-corrected is told so by a constant. That matches
+the feed the receiver was built against. PGN 129029 (deferred, see Alternatives) would replace
+the constants with real values. Release 0.5.0, with no contract change.

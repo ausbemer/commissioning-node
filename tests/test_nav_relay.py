@@ -13,6 +13,7 @@ import calendar
 import inspect
 import math
 import struct
+import subprocess
 
 import pytest
 
@@ -175,7 +176,7 @@ def test_gga_with_a_fix() -> None:
     fix = interfaces.NavFix(lat=48.1173, lon=-11.5166667,
                             utc=calendar.timegm((1994, 3, 23, 12, 35, 19)) + 0.25)
     s = nmea0183.gga(fix)
-    body = "GPGGA,123519.25,4807.0380,N,01131.0000,W,1,,,,,,,,"
+    body = "GPGGA,123519.2,4807.0380,N,01131.0000,W,2,28,0.61,-24.72,M,-33.13,M,,"
     assert s == f"${body}*{nmea0183.checksum(body)}\r\n"
     assert len(s) <= nmea0183.MAX_LEN
 
@@ -185,11 +186,18 @@ def test_gga_without_a_fix_is_quality_0_with_nothing_in_it() -> None:
     assert s.startswith("$GPGGA,,,,,,0,,,,,,,,*")
 
 
+def test_time_rounds_to_tenths_once() -> None:
+    utc = calendar.timegm((2026, 11, 10, 19, 0, 0)) + 0.3      # 0.3 is 0.29999… in binary
+    assert nmea0183.gga(interfaces.NavFix(utc=utc)).startswith("$GPGGA,190000.3,")
+    late = calendar.timegm((2026, 12, 31, 23, 59, 59)) + 0.96   # carries into the new year
+    assert nmea0183.zda(interfaces.NavFix(utc=late)).startswith("$GPZDA,000000.0,01,01,2027,00,00*")
+
+
 def test_vtg() -> None:
-    body = "GPVTG,84.4,T,,M,22.4,N,41.5,K,A"
+    body = "GPVTG,84.4,T,,M,22.4,N,41.48,K,D"
     s = nmea0183.vtg(interfaces.NavFix(sog_kn=22.4, cog_true_deg=84.4))
     assert s == f"${body}*{nmea0183.checksum(body)}\r\n"
-    assert nmea0183.vtg(interfaces.NavFix(sog_kn=1.0)).startswith("$GPVTG,,T,,M,1.0,N,1.9,K,A*")
+    assert nmea0183.vtg(interfaces.NavFix(sog_kn=1.0)).startswith("$GPVTG,,T,,M,1.0,N,1.85,K,D*")
     assert nmea0183.vtg(interfaces.NavFix()).startswith("$GPVTG,,T,,M,,N,,K,N*")
 
 
@@ -197,17 +205,18 @@ def test_rounding_never_prints_60_minutes_or_360_degrees() -> None:
     s = nmea0183.gga(interfaces.NavFix(lat=1.99999999, lon=-179.999999999))
     assert ",0200.0000,N,18000.0000,W," in s
     assert nmea0183.vtg(interfaces.NavFix(cog_true_deg=359.96)).startswith("$GPVTG,0.0,T,")
-    assert nmea0183.hdt(interfaces.NavFix(heading_true_deg=359.97)).startswith("$HEHDT,0.0,T*")
+    assert nmea0183.hdt(interfaces.NavFix(heading_true_deg=359.97)).startswith("$HCHDT,0.0,T*")
 
 
-def test_only_gga_vtg_and_hdt_go_out() -> None:
-    assert nmea0183.hdt(interfaces.NavFix(heading_true_deg=274.07)).startswith("$HEHDT,274.1,T*")
+def test_gga_hdt_vtg_zda_in_that_order() -> None:
+    assert nmea0183.hdt(interfaces.NavFix(heading_true_deg=274.07)).startswith("$HCHDT,274.1,T*")
     assert nmea0183.hdt(interfaces.NavFix(heading_mag_deg=12.0)) is None    # no HDG
     assert nmea0183.hdt(interfaces.NavFix()) is None
     full = nmea0183.datagram(interfaces.NavFix(lat=1.0, lon=2.0, sog_kn=3.0, cog_true_deg=4.0,
                                                heading_true_deg=5.0, heading_mag_deg=6.0,
                                                variation_deg=-1.0, utc=0.0)).decode()
-    assert [line[1:6] for line in full.split("\r\n") if line] == ["GPGGA", "GPVTG", "HEHDT"]
+    assert [line[1:6] for line in full.split("\r\n") if line] == ["GPGGA", "HCHDT", "GPVTG", "GPZDA"]
+    assert nmea0183.zda(interfaces.NavFix()) is None
     bare = nmea0183.datagram(interfaces.NavFix()).decode()
     assert [line[1:6] for line in bare.split("\r\n") if line] == ["GPGGA", "GPVTG"]
 
@@ -302,6 +311,15 @@ def test_listen_only_is_read_from_ip_details() -> None:
     assert listen_only("not json") is None
 
 
+def test_a_link_in_normal_mode_is_read(tmp_path, monkeypatch) -> None:
+    # ADR-0010 A3: an adapter without listen-only is read in normal mode.
+    (tmp_path / "n2k0").mkdir()
+    (tmp_path / "n2k0" / "operstate").write_text("up\n")
+    out = '[{"ifname":"n2k0","linkinfo":{"info_kind":"can","info_data":{"ctrlmode":[]}}}]'
+    monkeypatch.setattr("subprocess.run", lambda *a, **k: subprocess.CompletedProcess(a, 0, out, ""))
+    assert SocketCanSource("n2k0", sysfs=str(tmp_path))._inspect().state == "up"
+
+
 def test_the_adapter_reports_a_missing_adapter(tmp_path) -> None:
     report = SocketCanSource("n2k0", sysfs=str(tmp_path)).check_link()
     assert report.state == "no-adapter" and "kvaser_usb" in report.detail
@@ -353,7 +371,7 @@ def test_nothing_is_sent_until_an_operator_picks_a_scanned_host() -> None:
     sender.step()
     (address, port, payload), = sink.sent
     assert (address, port) == (PLOTTER, 2947)
-    assert payload.decode().startswith("$GPGGA,,0130.0000,N,00230.0000,E,1,")
+    assert payload.decode().startswith("$GPGGA,,0130.0000,N,00230.0000,E,2,28,0.61,")
 
 
 def test_a_stale_position_is_sent_as_no_fix() -> None:

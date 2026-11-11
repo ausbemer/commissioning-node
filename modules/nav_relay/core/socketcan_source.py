@@ -4,9 +4,10 @@ Read-only by construction. It opens one `CAN_RAW` socket with kernel filters for
 allowlisted PGNs only, and it never calls `send`. There is no method that could: rung 8 makes
 transmitting on the vessel's bus its own ADR. An unprivileged process may open `CAN_RAW`.
 
-It reads only a link that is up and in listen-only mode. Configuring the link is root's job
-(`commissioning-node-can@.service`). This re-checks it (rung 13) with `ip -details -json`,
-and closes the socket if the link has changed under it.
+It reads a link that is up, in listen-only mode if the adapter offers it and in normal mode
+if not (ADR-0010 A3). Configuring the link is root's job (`commissioning-node-can@.service`).
+This re-checks it (rung 13) with `ip -details -json`, and closes the socket if the link has
+changed under it.
 """
 from __future__ import annotations
 
@@ -17,8 +18,7 @@ import select
 import socket
 import subprocess
 
-from ..interface import (INTERFACE, LINK_DOWN, LINK_NO_ADAPTER, LINK_NOT_LISTEN_ONLY, LINK_UP,
-                         MODULE, LinkReport)
+from ..interface import INTERFACE, LINK_DOWN, LINK_NO_ADAPTER, LINK_UP, MODULE, LinkReport
 from . import n2k
 
 log = logging.getLogger(MODULE)
@@ -45,6 +45,7 @@ class SocketCanSource:
     def __init__(self, interface: str = INTERFACE, sysfs: str = "/sys/class/net") -> None:
         self._ifname, self._sysfs = interface, sysfs
         self._sock: socket.socket | None = None
+        self._listen_only: bool | None = None
 
     def check_link(self) -> LinkReport:
         report = self._inspect()
@@ -79,11 +80,12 @@ class SocketCanSource:
         mode = listen_only(out.stdout)
         if mode is None:
             return LinkReport(LINK_DOWN, f"could not read {self._ifname}'s mode")
-        if not mode:
-            # Never read a link that may ACK on the vessel's bus (ADR-0010 D2 guard 1).
-            return LinkReport(LINK_NOT_LISTEN_ONLY, f"{self._ifname} is not listen-only; refusing to "
-                                                    "read it (restart commissioning-node-can@"
-                                                    f"{self._ifname}.service)")
+        # Normal mode is read too: the adapter then ACKs frames, but nothing here sends one
+        # (ADR-0010 A3). A change of mode is logged, once.
+        if mode != self._listen_only:
+            self._listen_only = mode
+            log.info("%s is in %s mode", self._ifname,
+                     "listen-only" if mode else "normal (ACKs frames; no listen-only on this adapter)")
         return LinkReport(LINK_UP)
 
     def _open(self) -> None:
@@ -101,7 +103,7 @@ class SocketCanSource:
             sock.close()
             raise
         self._sock = sock
-        log.info("reading %s (listen-only, PGNs %s)", self._ifname,
+        log.info("reading %s (PGNs %s)", self._ifname,
                  ", ".join(str(p) for p in sorted(n2k.ALLOWLIST)))
 
     def receive(self, timeout_s: float) -> tuple[int, bytes] | None:

@@ -18,10 +18,9 @@ Growth is trigger-driven: nothing here is scheduled until it's needed.
          must claim it (`dmesg | grep -i kvaser`). If nothing claims it, the id is not in the
          driver's table (`kvaser_usb_core.c`); stop there, nothing on our side changes
          otherwise (the udev rule matches the driver, not the id). `ip -details link show n2k0` shows
-         `<LISTEN-ONLY>`, `bitrate 250000`, state UP; `sudo ops/doctor.sh` has no WARN for n2k0.
-         If the link stays down: `journalctl -u commissioning-node-can@n2k0` (adapter refused
-         listen-only? quirks "Unverified assumptions") and `dmesg | grep -i kvaser`. Never
-         bring it up without listen-only by hand.
+         `bitrate 250000`, state UP. The node's Leaf Light v2 has no listen-only (Q-015), so
+         it runs in normal mode and the doctor WARNs about that (ADR-0010 A3). If the link
+         stays down: `journalctl -u commissioning-node-can@n2k0` and `dmesg | grep -i kvaser`.
       3. **See the bus:** `candump n2k0 | head`, then the dashboard's Nav feed: position,
          speed/course, heading with ages under 1 s, and the sources per PGN.
       4. **Record** `candump -l n2k0` for ~10 min (under way if possible). Keep the log off git;
@@ -85,10 +84,10 @@ Growth is trigger-driven: nothing here is scheduled until it's needed.
       (tailnet nodes on the map) done 2026-10-13; step 5 (VAPIX identification) next. Separately: the overview never judges `TailnetStatus` freshness (ADR-0007, Options).
 - [ ] **Nav relay: NMEA 2000 → NMEA 0183 over UDP** (`docs/adr/0010-nmea2000-nav-relay.md`,
       Accepted 2026-11-10). Built: contract 0.10.0, `nav-relay`, the dashboard's Nav feed, ops
-      (DKMS `kvaser_usb`, udev → `n2k0`, listen-only link unit, doctor). On the node, with the
+      (DKMS `kvaser_usb`, udev → `n2k0`, link unit: listen-only if offered, A3; doctor). On the node, with the
       Kvaser:
-      1. `sudo ops/install.sh`, plug in, `sudo ops/doctor.sh`: `n2k0` listen-only (if the
-         adapter refuses listen-only, it stays down: quirks "Unverified assumptions").
+      1. `sudo ops/install.sh`, plug in, `sudo ops/doctor.sh`: `n2k0` up (normal mode on
+         this adapter, ADR-0010 A3; udev start fixed, Q-014).
       2. `candump -l n2k0` for ~10 min; fill `tools/ledgers/nav-relay/` (counts and rates only)
          and a scrubbed replay in `tests/replay/nav-relay/`.
       3. Rehearse: device runs `gpsd -N -n udp://0.0.0.0:2947`, Scan, Send to it, `gpspipe -w`

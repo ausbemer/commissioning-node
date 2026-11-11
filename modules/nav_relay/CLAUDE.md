@@ -7,10 +7,10 @@
 
 Bridge between a vessel's NMEA 2000 bus and an NMEA 0183 reader on the site LAN (ADR-0010). It is the only module that touches the CAN link and the only one that sends nav data.
 
-- **Reading:** a core reader thread reads `n2k0` (a Kvaser Leaf Lite v2 on the mainline `kvaser_usb` driver), only while the link is up and listen-only. Kernel filters pass exactly four PGNs (129025 position, 129026 COG/SOG, 127250 heading, 126992 time), and the reader keeps the latest reading per (PGN, source).
-- **Sending:** a core sender thread runs every `OUTPUT_PERIOD_S` and sends one UDP datagram (`$GPGGA` + `$GPVTG`, and `$HEHDT` when a true heading is known; nothing else, ADR-0010 amendment 2026-11-10) to each destination an operator picked from the last site scan.
+- **Reading:** a core reader thread reads `n2k0` (a Kvaser Leaf Lite v2 on the mainline `kvaser_usb` driver), only while the link is up (listen-only if the adapter offers it, normal mode otherwise; ADR-0010 A3). Kernel filters pass exactly four PGNs (129025 position, 129026 COG/SOG, 127250 heading, 126992 time), and the reader keeps the latest reading per (PGN, source).
+- **Sending:** a core sender thread runs every `OUTPUT_PERIOD_S` and sends one UDP datagram (`$GPGGA`, `$HCHDT` when a true heading is known, `$GPVTG`, `$GPZDA` when the bus time is fresh; the receiver's format, ADR-0010 A4) to each destination an operator picked from the last site scan.
 - **When data is stale:** a field older than its freshness window is not sent. Position falls back to GGA quality 0 with empty position fields; a stale course and speed to VTG mode `N`; a magnetic-only heading is not sent.
-- **Never transmits on the NMEA 2000 bus** (spec §11 rung 8): the seam has no send, and the link is listen-only, set by ops and re-checked here.
+- **Never transmits on the NMEA 2000 bus** (spec §11 rung 8): the seam has no send. The link is listen-only when the adapter offers it; in normal mode the controller ACKs frames but nothing sends one (ADR-0010 A3).
 - **Memory only:** nothing is persisted. A restart sends to nobody until an operator picks again (R1).
 
 ## Interfaces
@@ -44,7 +44,7 @@ Core: `n2k.py` (NMEA 2000 decode, kernel filters), `nmea0183.py` (sentences), `s
 2. Features never import each other or the core's internals — only `interface/`.
 3. Need new fields? Bump interface MINOR **on dev first**, then branch (spec §4).
 4. **Nothing is ever transmitted on the NMEA 2000 bus.** No send method on `NavSource`, no
-   `send` call in the adapter (a test checks both), listen-only enforced. TX needs its own ADR,
+   `send` call in the adapter (a test checks both); listen-only when offered (ADR-0010 A3). TX needs its own ADR,
    a safety review and an independent hardware kill (§11 rung 8).
 5. **The crossing allowlist is the audited boundary (§6).** A new PGN changes `ALLOWLIST`,
    the kernel filters and ADR-0010 D2. A fast-packet PGN (e.g. 129029) needs reassembly and

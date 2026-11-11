@@ -3,4 +3,8 @@
 # bus) is named n2k0, so no other CAN adapter is ever mistaken for the vessel bus. Its link
 # unit sets 250 kbit/s, listen-only, and brings it up, on every plug-in.
 # One adapter, one channel: a second Kvaser channel would clash on the name and stay unnamed.
-SUBSYSTEM=="net", ACTION=="add", DRIVERS=="kvaser_usb", NAME="n2k0", TAG+="systemd", ENV{SYSTEMD_WANTS}+="commissioning-node-can@n2k0.service"
+SUBSYSTEM=="net", ACTION=="add", DRIVERS=="kvaser_usb", NAME="n2k0"
+# The unit is wanted on every event but remove, not only on add (Q-014): udev rebuilds a
+# device's properties on each event, so the rename's `move` (or any later `change`) would
+# otherwise drop SYSTEMD_WANTS, and systemd never starts the link unit.
+SUBSYSTEM=="net", ACTION!="remove", DRIVERS=="kvaser_usb", TAG+="systemd", ENV{SYSTEMD_WANTS}+="commissioning-node-can@n2k0.service"

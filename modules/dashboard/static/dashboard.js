@@ -20,7 +20,9 @@
 //    surprise (an error, a redirect such as an expired fallback session) falls back to a
 //    full reload.
 //    A form marked data-hold (nav Send: a host picker and a port) also holds the refresh
-//    for up to a minute after its last edit, so a half-made choice isn't swapped away.
+//    while a control in it has focus (an open drop-down) and for up to a minute after its
+//    last edit. A swap carries its picked and typed values into the new copy of the form
+//    (a pick only while the new list still offers it), so a half-made choice survives.
 // 3. Day/night: a click on the banner's slider sets the theme cookie in the background and
 //    switches the theme in place, instead of navigating (which would scroll to the top).
 //    If that fails, the link is followed as without script.
@@ -148,12 +150,48 @@
       Array.prototype.some.call(document.querySelectorAll(".slide"),
         function (t) { return t.getAttribute("aria-valuenow") !== "0"; }) ||
       document.querySelector('main input[type="checkbox"][name="confirm"]:checked') !== null ||
+      focusedHold() ||
       (Date.now() - editedAt < HOLD_MS && document.querySelector("main form[data-hold]") !== null);
+  }
+
+  // A control in a data-hold form has focus: e.g. its drop-down is open right now.
+  function focusedHold() {
+    var el = document.activeElement;
+    return !!(el && el.closest && el.closest("main form[data-hold]"));
   }
 
   function focusables() {
     return document.querySelectorAll("header.banner a, header.banner button, main a, " +
-                                      "main button, main input, main [tabindex]");
+                                      "main button, main input, main select, main [tabindex]");
+  }
+
+  // Values in data-hold forms, keyed by form action and control name. The confirm box,
+  // hidden fields and the CSRF token are the server's, never carried.
+  function holdValues() {
+    var kept = {};
+    document.querySelectorAll("main form[data-hold]").forEach(function (form) {
+      Array.prototype.forEach.call(form.elements, function (el) {
+        if (!el.name || el.name === "confirm" || el.type === "hidden" || el.type === "checkbox") return;
+        kept[form.getAttribute("action") + "\n" + el.name] = el.value;
+      });
+    });
+    return kept;
+  }
+
+  function restoreHoldValues(kept) {
+    document.querySelectorAll("main form[data-hold]").forEach(function (form) {
+      Array.prototype.forEach.call(form.elements, function (el) {
+        var key = form.getAttribute("action") + "\n" + el.name;
+        if (!Object.prototype.hasOwnProperty.call(kept, key)) return;
+        if (el.tagName === "SELECT") {
+          // Only a pick the new list still offers: a host gone from it is not kept.
+          var offered = Array.prototype.some.call(el.options, function (o) { return o.value === kept[key]; });
+          if (offered) el.value = kept[key];
+        } else {
+          el.value = kept[key];
+        }
+      });
+    });
   }
 
   // What a swap replaces: the banner, and <main>; or, on a page holding typed input
@@ -176,8 +214,10 @@
     // Controls carry no ids, so focus is kept by position among them; the layout is stable
     // between refreshes, and a control that moved only loses focus, nothing else.
     var at = Array.prototype.indexOf.call(focusables(), document.activeElement);
+    var kept = holdValues();
     pairs.forEach(function (p) { document.querySelector(p[0]).replaceWith(p[1]); });
-    editedAt = 0; // the edited form was just replaced: nothing left to hold for
+    restoreHoldValues(kept);
+    editedAt = 0; // the edited form was replaced, its values carried: nothing left to hold for
     document.title = next.title;
     enhanceAll();
     // A theme chosen while the fetch ran is newer than the fetched banner.

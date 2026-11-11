@@ -297,6 +297,45 @@ Pinned dependencies covered here:
 - **Last verified:** 2026-11-10, build only. The module has not yet been loaded with the
   adapter attached (see "Unverified assumptions").
 
+### Q-014: udev drops an add-only `SYSTEMD_WANTS` on the device's next event
+
+- **Dependency / version:** systemd-udevd on Debian 13 (Raspberry Pi OS), kernel
+  `6.18.50+rpt-rpi-2712`, `kvaser_usb` v6.18.50 (Q-013), Leaf Light v2 (`0bfd:0120`).
+- **Behaviour:** udev rebuilds a device's properties from the rules on every event. The first
+  CAN rule set `NAME="n2k0"` and `ENV{SYSTEMD_WANTS}` under `ACTION=="add"`. The rename took
+  (`n2k0: renamed from can0`), but after boot `udevadm info /sys/class/net/n2k0` had no
+  `SYSTEMD_WANTS`, the link unit never ran, and `n2k0` stayed `DOWN` / `STOPPED` with 0 RX
+  packets: no error anywhere, only nav-relay's "link down".
+- **How measured:** 2026-11-10, adapter plugged in at boot. `udevadm test --action=add` on
+  `n2k0` gives `SYSTEMD_WANTS=commissioning-node-can@n2k0.service`; `--action=move` (the
+  rename's event) gives none. The boot journal has no line for the unit.
+- **Detection signature:** `n2k0` exists but is down; `udevadm info /sys/class/net/n2k0` lacks
+  `SYSTEMD_WANTS`; `ops/doctor.sh` WARNs "udev's record of n2k0 does not want …".
+- **Our accommodation:** `NAME=` stays on `add`; `SYSTEMD_WANTS` is set on every event but
+  `remove` (`ops/udev/90-commissioning-node-can.rules`). The installer re-triggers a present
+  adapter when the rule changes. The doctor checks udev's record.
+- **Last verified:** 2026-11-10: installed; the installer's re-trigger put `SYSTEMD_WANTS` on
+  udev's record and udev started the link unit. Not yet seen through a boot and a replug.
+
+### Q-015: the Leaf Light v2 on firmware 4.23.589 doesn't offer listen-only
+
+- **Dependency / version:** Kvaser Leaf Light v2 (`0bfd:0120`, board id 7330130008816,
+  rev 1), firmware 4.23.589; `kvaser_usb` v6.18.50 (Q-013); iproute2 6.15.0.
+- **Behaviour:** `ip link set dev n2k0 type can bitrate 250000 listen-only on` fails with
+  "Error: requested control mode listen-only not supported." (exit 2). In `kvaser_usb` the
+  `leafimx` family gets `CAN_CTRLMODE_LISTENONLY` only from the firmware's answer to
+  `CAP_CMD_LISTEN_MODE` (`kvaser_usb_leaf.c`). This firmware has extended capabilities (no
+  "Upgrade device firmware" line) and no "LISTEN_MODE failed" line, so it answered the query
+  without listen mode for the channel. The kernel logs nothing about it.
+- **How measured:** 2026-11-10, `sudo ops/install.sh` → `commissioning-node-can@n2k0` failed
+  (`journalctl -u`); firmware from `devlink dev info` / `ethtool -i n2k0`.
+- **Detection signature:** the link unit's journal says "no listen-only on this adapter;
+  normal mode"; `sudo ops/doctor.sh` WARNs "n2k0 is in normal mode".
+- **Our accommodation:** the link unit falls back to normal mode, so the adapter ACKs frames
+  but nothing sends one (ADR-0010 A3, operator ruling 2026-11-10). Before A3 the link stayed
+  down.
+- **Last verified:** 2026-11-10.
+
 ## Unverified assumptions (verify, then turn into entries or delete)
 
 - `tailscale status --json` field mapping used by `tailscale_cli.py`. **Partly verified**
@@ -347,19 +386,15 @@ Pinned dependencies covered here:
   - The adapter in use is Kvaser's M12 → USB-A model (operator, 2026-11-10), not
     necessarily the DB9 Leaf Lite v2 (`0bfd:0120`). Record its USB product id and check that
     `kvaser_usb` claims it.
-  - The Leaf Lite v2 takes listen-only. In `kvaser_usb` its family (`leafimx`) advertises
-    `CAN_CTRLMODE_LISTENONLY` only if the adapter's firmware answers the
-    `CAP_CMD_LISTEN_MODE` capability query (`kvaser_usb_leaf.c`). If it doesn't, the link unit
-    refuses to bring `n2k0` up, and the doctor FAILs. Then an older firmware may need an update.
-  - The udev rule's `NAME="n2k0"` renames the interface, and `ENV{SYSTEMD_WANTS}` starts
-    `commissioning-node-can@n2k0` on plug-in.
+  - Whether a newer Kvaser firmware than 4.23.589 answers listen-only (Q-015).
+  - The udev rule's `NAME="n2k0"` renames the interface (seen 2026-11-10). Its add-only
+    `SYSTEMD_WANTS` did not start the link unit (Q-014); check the fixed rule does.
   - An unprivileged daemon may open `CAN_RAW` and set its filters under `NoNewPrivileges=yes`.
   - `ip -details -json link show` reports listen-only as `linkinfo.info_data.ctrlmode`
     containing `"LISTEN-ONLY"` (`socketcan_source.listen_only`).
   - The destination's gpsd reads our sentences from a `udp://0.0.0.0:2947` source. We send GGA,
-    VTG and HDT only (no RMC since 2026-11-10). GGA carries no date, so gpsd takes the date
-    from its own clock or reports TPV without a full time until it has one (check `gpsd -V`
-    and `gpspipe -w` on the device). The sentences parse with pynmea2 1.19 (2026-11-10).
+    HCHDT, VTG and ZDA (ADR-0010 A4). ZDA carries the date while the bus time is fresh. Without
+    it gpsd takes the date from its own clock (check `gpspipe -w` on the device). The sentences parse with pynmea2 1.19 (2026-11-10).
   - To a tailnet peer (ADR-0010 A2) the datagrams leave over `tailscale0`. The tailnet's ACL
     must let this node reach the peer on the UDP port (2947 by default). Tailscale drops a
     datagram the ACL refuses without any error at the sender, so the panel still counts it
