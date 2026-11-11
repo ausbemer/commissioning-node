@@ -151,7 +151,8 @@ def compose(bus: Bus, overlay_source=None, clock: Callable[[], float] = time.mon
     nav_registry, *node.nav = nav_relay.build(
         sub, pub, nav_source, nav_sink, clock, nav_spawn, nav_stop,
         # The destination record is site state: teardown wipes it (ADR-0010 A7).
-        state_dir=os.path.join(config_root, "site") if config_root else None)
+        state_dir=os.path.join(config_root, "site") if config_root else None,
+        config=node.config.owner_view("nav-relay") if node.config else None)
     gateway_config = node.config.owner_view("tailnet-gateway") if node.config else None
     node.registries = [
         tailnet_gateway.build(sub, pub, overlay_source, config=gateway_config,

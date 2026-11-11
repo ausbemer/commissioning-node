@@ -8,7 +8,7 @@
 Bridge between a vessel's NMEA 2000 bus and an NMEA 0183 reader on the site LAN (ADR-0010). It is the only module that touches the CAN link and the only one that sends nav data.
 
 - **Reading:** a core reader thread reads `n2k0` (a Kvaser Leaf Lite v2 on the mainline `kvaser_usb` driver), only while the link is up (listen-only if the adapter offers it, normal mode otherwise; ADR-0010 A3). Kernel filters pass exactly four PGNs (129025 position, 129026 COG/SOG, 127250 heading, 126992 time), and the reader keeps the latest reading per (PGN, source).
-- **Sending:** a core sender thread runs every `OUTPUT_PERIOD_S` and sends one UDP datagram (`$GPGGA`, `$HCHDT` when a true heading is known, `$GPVTG`, `$GPZDA` when the bus time is fresh; the receiver's format, ADR-0010 A4) to each destination an operator picked from the last site scan or the tailnet peers.
+- **Sending:** a core sender thread runs every `send_period_s` (the operator's node-scoped `send_rate_hz` on `/config`, 1–10 Hz, default 5, read every send; ADR-0010 A8) and sends one UDP datagram (`$GPGGA`, `$HCHDT` when a true heading is known, `$GPVTG`, `$GPZDA` when the bus time is fresh; the receiver's format, ADR-0010 A4) to each destination an operator picked from the last site scan or the tailnet peers.
 - **When data is stale:** a field older than its freshness window is not sent. Position falls back to GGA quality 0 with empty position fields; a stale course and speed to VTG mode `N`; a magnetic-only heading is not sent.
 - **Never transmits on the NMEA 2000 bus** (spec §11 rung 8): the seam has no send. The link is listen-only when the adapter offers it; in normal mode the controller ACKs frames but nothing sends one (ADR-0010 A3).
 - **Kept across restarts (ADR-0010 A7):** every confirmed Send and every Stop saves the destinations to `nav-relay.destinations.json` in the site state directory (teardown wipes it). After a restart each one waits, sending nothing, until it checks again: the same tailnet peer (node name) at its address in a fresh peer table, or the same MAC at its address in a scan. Only Stop forgets one.
@@ -21,10 +21,11 @@ topics/types are local to this module and defined by its own `interface/`.
 
 - **Consumes — outward (from the bus):** `nav/destination` (`NavDestination`, command, via `main.invoke()`), `site/hosts` (`SiteHosts`, the last scan, to check a destination against), `tailnet/peers` (`TailnetPeers`, to check a tailnet destination against while fresh, ADR-0010 A2), `system/tick` (`Tick`, the status cadence)
 - **Consumes — inward (core → features):** `NavState` (latest readings and link report, written by core's reader), `DestinationTable` (sends recorded by core's sender)
+- **Config (ADR-0004, bypasses the bus):** `nav-relay.send_rate_hz` through its `ConfigView`, wired by `main.py` (ADR-0010 A8).
 - **Produces — outward (to the bus):** `nav/destination-result` (`NavDestinationResult`, every request), `nav/status` (`NavStatus`, every tick) — conforms to the ecosystem contract (`interfaces/` v0.10.0). The sentences themselves never ride the bus (§6: data plane).
 - **Produces — inward (features → core):** destinations into the `DestinationTable`
-- **Versions (spec §4 dual versioning):** release `VERSION` 0.8.0; inward
-  contract `__version__` 0.3.0. Both live in `interface/__init__.py`; see
+- **Versions (spec §4 dual versioning):** release `VERSION` 0.9.0; inward
+  contract `__version__` 0.4.0. Both live in `interface/__init__.py`; see
   `interface/README.md`.
 
 ## Features

@@ -20,7 +20,7 @@ from .core.udp_sink import UdpSink
 from .core.workers import Reader, Sender
 from .features.destinations import DestinationFeature
 from .features.status import StatusFeature
-from .interface import DestinationTable, NavSource, NavState, SentenceSink
+from .interface import ConfigView, DestinationTable, NavSource, NavState, SentenceSink
 
 Spawn = Callable[[str, Callable[[], None]], None]
 
@@ -28,13 +28,15 @@ Spawn = Callable[[str, Callable[[], None]], None]
 def build(subscribe: Subscribe, publish: Publish, source: NavSource | None = None,
           sink: SentenceSink | None = None, clock: Callable[[], float] = time.monotonic,
           spawn: Spawn | None = None, stop: threading.Event | None = None,
-          state_dir: str | None = None) -> tuple[Registry, Reader, Sender]:
+          state_dir: str | None = None,
+          config: ConfigView | None = None) -> tuple[Registry, Reader, Sender]:
     """`state_dir` is the site-scoped directory for the destination record (ADR-0010 A7);
-    without it nothing is recorded and nothing resumes."""
+    without it nothing is recorded and nothing resumes. `config` is this module's view of the
+    registry (the send rate, A8); without it the default rate applies."""
     registry = Registry()
     state, table = NavState(), DestinationTable()
     reader = Reader(source or SocketCanSource(), state, clock)
-    sender = Sender(state, table, sink or UdpSink(), clock)
+    sender = Sender(state, table, sink or UdpSink(), clock, config)
     record = DestinationFileRecord(state_dir) if state_dir is not None else None
     registry.register(DestinationFeature(table, clock=clock, record=record))
     registry.register(StatusFeature(state, table, clock))

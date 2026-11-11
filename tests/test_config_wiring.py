@@ -186,6 +186,12 @@ def test_page_escapes_and_handles_no_registry() -> None:
     assert 'name="confirm"' in html
 
 
+def test_the_nav_send_rate_is_on_the_config_page_with_its_bounds(local) -> None:
+    _, conn, _, _ = local
+    page = call(conn, "GET", "/config")[2]
+    assert "Nav send rate (Hz)" in page and 'type="number" min="1" max="10"' in page
+
+
 def test_unset_bool_preselects_its_default() -> None:
     row = {"key": "m.flag", "value": False, "is_set": False,
            "set_path": "/actions/config/m/flag", "clear_path": "/actions/config/m/flag/clear",

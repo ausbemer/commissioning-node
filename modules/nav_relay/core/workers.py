@@ -3,7 +3,7 @@
 - **Reader:** takes allowlisted frames off the `NavSource`, decodes them, and keeps the latest
   per (PGN, source) in `NavState`. Every `LINK_CHECK_S` it re-checks the link, so a link that
   vanished or went down stops being read.
-- **Sender:** every `OUTPUT_PERIOD_S`, on wall-clock deadlines rather than the tick (§8.8), it
+- **Sender:** every `send_period_s` (the operator's `send_rate_hz`, read each send; ADR-0010 A8), on wall-clock deadlines rather than the tick (§8.8), it
   asks `current_fix` what is fresh and sends one datagram to each destination, recording how each
   send went. While there are no destinations it encodes and sends nothing (§8.8).
 
@@ -17,8 +17,8 @@ import threading
 import time
 from typing import Callable
 
-from ..interface import (LINK_DOWN, LINK_UP, MODULE, OUTPUT_PERIOD_S, DestinationTable, LinkReport,
-                         NavSource, NavState, Reading, SentenceSink, current_fix)
+from ..interface import (LINK_DOWN, LINK_UP, MODULE, ConfigView, DestinationTable, LinkReport,
+                         NavSource, NavState, Reading, SentenceSink, current_fix, send_period_s)
 from . import n2k, nmea0183
 
 log = logging.getLogger(MODULE)
@@ -82,8 +82,14 @@ class Reader:
 
 class Sender:
     def __init__(self, state: NavState, table: DestinationTable, sink: SentenceSink,
-                 clock: Callable[[], float] = time.monotonic) -> None:
+                 clock: Callable[[], float] = time.monotonic,
+                 config: ConfigView | None = None) -> None:
         self._state, self._table, self._sink, self._clock = state, table, sink, clock
+        self._config = config
+
+    def period_s(self) -> float:
+        """The send period now: the operator's rate, read every send (ADR-0010 A8)."""
+        return send_period_s(self._config)
 
     def step(self) -> None:
         targets = self._table.targets()
@@ -105,5 +111,5 @@ class Sender:
                 self.step()
             except Exception:  # noqa: BLE001 — one failed send never stops the feed
                 log.exception("sender step failed")
-            deadline = max(deadline + OUTPUT_PERIOD_S, self._clock())
+            deadline = max(deadline + self.period_s(), self._clock())
             stop.wait(max(0.0, deadline - self._clock()))

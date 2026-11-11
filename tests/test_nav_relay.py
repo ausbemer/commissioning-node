@@ -20,6 +20,7 @@ import pytest
 import interfaces
 import main
 from bus import Bus
+import modules.nav_relay.interface as nav_relay_if
 from modules.nav_relay.core import n2k, nmea0183, socketcan_source
 from modules.nav_relay.core.socketcan_source import SocketCanSource, listen_only
 from modules.nav_relay.core.workers import Reader, Sender
@@ -591,3 +592,40 @@ def test_a_malformed_record_resumes_nothing(tmp_path) -> None:
     node.bus.publish(interfaces.TAILNET_PEERS, peers(("tablet", TABLET)).model_dump())
     sender.step()
     assert sink.sent == []
+
+
+# -- the send rate (ADR-0010 A8) -------------------------------------------------------------------
+
+class FakeConfig:
+    def __init__(self, value: object) -> None:
+        self.value = value
+
+    def get(self, name: str) -> object:
+        assert name == "send_rate_hz"
+        if isinstance(self.value, Exception):
+            raise self.value
+        return self.value
+
+
+@pytest.mark.parametrize("value, period", [
+    (5, 0.2), (1, 1.0), (10, 0.1),
+    (0, 0.2), (11, 0.2), (True, 0.2), ("5", 0.2), (None, 0.2), (KeyError("gone"), 0.2),
+])
+def test_the_send_period_comes_from_the_rate_and_fails_toward_the_default(value, period) -> None:
+    assert nav_relay_if.send_period_s(FakeConfig(value)) == pytest.approx(period)
+
+
+def test_no_registry_means_the_default_rate() -> None:
+    assert nav_relay_if.send_period_s(None) == pytest.approx(1 / nav_relay_if.DEFAULT_SEND_RATE_HZ)
+
+
+def test_the_operator_sets_the_rate_and_the_sender_follows_without_a_restart(tmp_path) -> None:
+    node, _, _, sender = boot(tmp_path)
+    assert sender.period_s() == pytest.approx(0.2)
+    surface = node.config.operator_surface()
+    assert surface.set("nav-relay.send_rate_hz", "10", "alice").ok
+    assert sender.period_s() == pytest.approx(0.1)
+    assert not surface.set("nav-relay.send_rate_hz", "50", "alice").ok      # out of bounds
+    assert sender.period_s() == pytest.approx(0.1)
+    node, _, _, sender = boot(tmp_path)                                      # node-scoped: kept
+    assert sender.period_s() == pytest.approx(0.1)

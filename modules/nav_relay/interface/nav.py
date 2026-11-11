@@ -60,8 +60,9 @@ LINK_NOT_LISTEN_ONLY = "not-listen-only"
 MAX_SOURCES = 16
 #: At most this many destinations at once (ADR-0010 D4). PROVISIONAL (§8.11).
 MAX_DESTINATIONS = 4
-#: How often the sender sends one datagram to each destination, seconds: 5 Hz, the rate of
-#: the operator's known-good feed (ADR-0010 A5). PROVISIONAL (§8.11).
+#: The default send period, seconds: 5 Hz, the rate of the operator's known-good feed
+#: (ADR-0010 A5). The operator sets the rate on /config (`send_rate_hz`, A8); the sender asks
+#: `send_period_s` each send. PROVISIONAL (§8.11).
 OUTPUT_PERIOD_S = 0.2
 #: The default destination UDP port: what a gpsd `udp://0.0.0.0:2947` source listens on.
 DEFAULT_PORT = 2947

@@ -92,6 +92,7 @@ place, `interface/`.
 
 > **Superseded in part by Amendment A1 (2026-11-10):** the sentences are now GGA, VTG and HDT.
 > **Reshaped by Amendment A4 (2026-11-10):** GGA, HCHDT, VTG and ZDA, in the receiver's format.
+> **Rate:** 5 Hz since A5, set on `/config` since A8.
 
 Every `OUTPUT_PERIOD_S` (1.0 s, provisional; 0.2 s since A5), a core sender thread sends one UDP datagram per
 destination. The datagram holds:
@@ -496,3 +497,26 @@ that cost. The check below keeps the send pointed at the device that was confirm
 - **Versions:** no contract change. nav-relay release 0.8.0, inward 0.3.0
   (`RecordedDestination`, `DestinationRecord`, `resume_problem`, `Destination.peer`,
   `DestinationTable.recorded()`). Dashboard 0.15.3 (warning text).
+
+### A8 — The send rate is set on the dashboard (operator, 2026-11-10)
+
+The operator wants to set the send rate from the dashboard, without a code change.
+
+- **The field (ADR-0004):** nav-relay declares `nav-relay.send_rate_hz`, an int from 1 to 10,
+  default 5 (A5). It is edited on `/config` like every other field, through `authorize()`.
+  The bounds come from the inputs: position and heading arrive at about 10 Hz, so a faster send
+  only repeats them. Below 1 Hz, a stale feed would look live for too long.
+- **Scope: node.** The rate is matched to the operator's receiving system, which moves with the
+  operator from site to site, so teardown keeps it. A value carried over can only be another
+  rate inside the bounds.
+- **Applying it:** the sender asks `send_period_s` before each send, so a change takes effect
+  from the next send, with no restart. A value that can't be read, or is out of bounds, falls
+  back to the default (rule 10).
+- **Warning (rung 4):** editing the field is may-disturb, because it changes what every current
+  destination receives. The Send warning now names the rate on `/config`. `/config` gives int
+  fields their min and max in the browser.
+- **Unchanged:** the staleness windows (they judge inputs), the sentences, the fail-safe, and
+  `MAX_DESTINATIONS`.
+- **Versions:** no contract change (`ConfigField` already had `int` with bounds). nav-relay
+  release 0.9.0, inward 0.4.0 (`CONFIG_FIELDS`, `SEND_RATE_HZ`, `send_period_s`, `ConfigView`).
+  Dashboard 0.15.4.

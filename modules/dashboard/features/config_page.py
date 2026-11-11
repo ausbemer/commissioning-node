@@ -116,6 +116,9 @@ def _input(field: dict, row: dict) -> str:
                           for v in ("true", "false"))
         return f'<select name="value" aria-label="{label}">{options}</select>'
     kind_attr = 'type="number"' if kind == "int" else 'type="text" spellcheck="false"'
+    if kind == "int":
+        kind_attr += "".join(f' {attr}="{int(field[key])}"' for attr, key in
+                             (("min", "minimum"), ("max", "maximum")) if field.get(key) is not None)
     default = field.get("default")
     hint = (f' placeholder="{escape(_shown(default, kind))}"'
             if not row.get("is_set") and default not in (None, [], "") else "")
