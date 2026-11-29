@@ -393,7 +393,9 @@ Pinned dependencies covered here:
   - `ip -details -json link show` reports listen-only as `linkinfo.info_data.ctrlmode`
     containing `"LISTEN-ONLY"` (`socketcan_source.listen_only`).
   - The destination's gpsd reads our sentences from a `udp://0.0.0.0:2947` source. We send GGA,
-    HCHDT, VTG and ZDA (ADR-0010 A4). ZDA carries the date while the bus time is fresh. Without
+    HDT, VTG and ZDA (ADR-0010 A4), with a magnetic-only heading sent as HDT
+    (A11, off by the local variation), all with talker `II` since A10 (whether
+    the device's gpsd takes `$II` talkers is unverified; check `gpspipe -w` after the update). ZDA carries the date while the bus time is fresh. Without
     it gpsd takes the date from its own clock (check `gpspipe -w` on the device). The sentences parse with pynmea2 1.19 (2026-11-10).
   - To a tailnet peer (ADR-0010 A2) the datagrams leave over `tailscale0`. The tailnet's ACL
     must let this node reach the peer on the UDP port (2947 by default). Tailscale drops a

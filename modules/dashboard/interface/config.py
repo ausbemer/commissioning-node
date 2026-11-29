@@ -137,7 +137,9 @@ NAV_SENDER = "nav-relay:sender"
 NAV_OPERATIONS = {
     "send": ("/actions/nav/send",
              "Sends this vessel's position, speed, course and heading to the chosen host as "
-             "NMEA 0183 over UDP, at the nav send rate set on /config (5 a second by default). "
+             "NMEA 0183 over UDP. When the bus gives no true heading, the magnetic heading is sent "
+             "as true (HDT), off by the local variation. "
+             "It goes out at the nav send rate set on /config (5 a second by default). "
              "To a site host it goes unencrypted, and anyone on the site LAN can read it; to a tailnet peer it stays inside the tailnet. "
              "It resumes after a restart once the same device is seen again, until you stop it. "
              "Check the device expects it before you send."),

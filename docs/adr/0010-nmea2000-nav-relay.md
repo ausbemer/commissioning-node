@@ -92,6 +92,7 @@ place, `interface/`.
 
 > **Superseded in part by Amendment A1 (2026-11-10):** the sentences are now GGA, VTG and HDT.
 > **Reshaped by Amendment A4 (2026-11-10):** GGA, HCHDT, VTG and ZDA, in the receiver's format.
+> **Respelled by Amendment A10 (2026-11-11):** talker `II` on every sentence, angles `ddd.d`, SOG to 0.01 kn.
 > **Rate:** 5 Hz since A5, set on `/config` since A8.
 
 Every `OUTPUT_PERIOD_S` (1.0 s, provisional; 0.2 s since A5), a core sender thread sends one UDP datagram per
@@ -403,6 +404,9 @@ NMEA 2000 buses hundreds of times with no issues.
 
 ### A4 — The receiver's sentence format (operator, 2026-11-10)
 
+> **Respelled by A10 (2026-11-11):** the talker is `II`, angles are `ddd.d` and SOG is to 0.01 kn,
+> as in the operator's reference capture. A4's sentences, fields and fail-safe are unchanged.
+
 The operator pointed to the string builders in their `collab2.py` "mothership" script, the feed
 their receiving system already accepts, as the format to send. The script is a simulator. It
 reads one fix from the Kvaser, then dead-reckons from keyboard input and adds position noise,
@@ -450,6 +454,9 @@ the ledger's confirmation is now the receiver's need.
 - **Versions:** no contract change. nav-relay release 0.6.0, dashboard 0.15.2 (warning text).
 
 ### A6 — A true heading wins the heading pick (operator, 2026-11-10)
+
+> **Extended by A9 (2026-11-11):** a magnetic-only heading is now sent as `$HCHDG`, never as HDT.
+> **Reversed in part by A11 (2026-11-11):** a magnetic-only heading is sent as HDT after all.
 
 On the boat bus four sources send PGN 127250. The lowest, address 2, sends magnetic heading
 with no variation. R3 picked it, so no true heading could be made and no HDT was sent.
@@ -520,3 +527,97 @@ The operator wants to set the send rate from the dashboard, without a code chang
 - **Versions:** no contract change (`ConfigField` already had `int` with bounds). nav-relay
   release 0.9.0, inward 0.4.0 (`CONFIG_FIELDS`, `SEND_RATE_HZ`, `send_period_s`, `ConfigView`).
   Dashboard 0.15.4.
+
+### A9 — A magnetic-only heading is sent as HDG (operator, 2026-11-11)
+
+> **Superseded by A11 (2026-11-11):** the magnetic-only heading goes out as `$IIHDT`; HDG is no
+> longer sent.
+
+The operator wants the heading in the feed even when the bus gives only a magnetic heading with
+no variation. A6 left that case sending no heading at all.
+
+- **The sentence:** when no fresh source gives a true heading (A6's pick), and the picked source
+  gives a magnetic one, `$HCHDG` is sent in HDT's place: the magnetic heading with the bus's
+  deviation already applied, then the deviation and variation fields empty
+  (`$HCHDG,98.0,,,,*hh`). HDT and HDG are never both sent; a true heading still wins and sends
+  HDT only.
+- **Why HDG, not HDT:** HDT means true. A magnetic value in it would be off by the variation and
+  would break rule 5, as A6 said. HDG says magnetic, and its empty variation says none is known,
+  so the receiver can apply its own. HDM was the other option; HDG was preferred (not
+  deprecated in NMEA 0183 v4).
+- **Still not done:** borrowing variation from PGN 127258 or another source (A6).
+- **Cost:** the receiver was built against `collab2.py`, which sends HDT only (A4). Whether it
+  reads HDG is unverified (quirks, "Unverified assumptions"). A receiver that ignores HDG is
+  no worse off than before.
+- **Warning (D7):** names the heading as "true, or magnetic when the bus gives no variation".
+  It is still may-disturb and still confirmed.
+- **Unchanged:** A6's pick, the staleness windows, the fail-safe (a stale heading sends neither),
+  the rate, `MAX_DESTINATIONS`.
+- **Versions:** no contract change (`NavFix.heading_mag_deg` already carries it). nav-relay
+  release 0.10.0, inward unchanged (0.4.0). Dashboard 0.15.5 (warning and Nav feed text).
+
+### A10 — The capture's spelling (operator, 2026-11-11)
+
+The operator supplied a reference capture of NMEA 0183 (talker `II`, e.g. `$IIHDT,095.0,T*2E`,
+`$IIVTG,039.3,T,025.3,M,0.02,N,0.04,K,D*3A`) and asked that the feed match its format. Checked
+first by feeding a true heading of 95.0° through the reader and sender with the test suite's
+fakes. The values and checksums were right; the spelling differed.
+
+- **Talker:** `II` on every sentence: `$IIGGA`, `$IIHDT` (or `$IIHDG`, A9), `$IIVTG`, `$IIZDA`.
+  Was `GP` and `HC` (A4, from `collab2.py`). `nmea0183.TALKER`.
+- **Angles:** heading and course to 0.1° with three digits before the point: `095.0`, `005.0`,
+  and `000.0` for 359.96 (never `360.0`, unchanged). In HDT, HDG and VTG.
+- **Speed:** VTG's knots to 0.01 (`0.02`), was 0.1. km/h stays 0.01.
+- **Unchanged:** the sentences and their order, every field's meaning (rule 5: only the spelling
+  of the same value changes), the fail-safe (stale fields still go out empty; the capture shows
+  empty VTG speed fields too), GGA's minutes (4 decimals; the capture mixes 4 and 5), GGA's
+  placeholders (A4), ZDA's `hhmmss.s` time and `00,00` zone, CRLF, uppercase checksums, the rate.
+- **Not copied from the capture:** VTG's magnetic course (`025.3,M`). The node knows it only
+  with a fresh variation; it stays empty. *(Filled since A12, when a variation is known.)* The capture's other sentences (GLL, GSA, GSV, DTM,
+  VHW, ROT, MWV, MTW, XDR, MWD, GRS, PMAROUT) are not sent. D2 reads none of their PGNs.
+- **Cost:** a parser that matches on `$GP`/`$HC` (rather than the sentence type) stops seeing
+  the feed. gpsd matches on the sentence type, but that is unverified with `II` on the device
+  (quirks, "Unverified assumptions"). A parser that splits on commas and calls `float()` reads
+  the same values as before.
+- **Not done:** the true-heading fake was a one-off check, not a mode. Nothing injects data
+  into the feed.
+- **Versions:** no contract change. nav-relay release 0.11.0, inward unchanged (0.4.0).
+
+### A11 — A magnetic-only heading is sent as HDT (operator, 2026-11-11; supersedes A9)
+
+The operator wants a true heading in the feed on every bus. HDT is the sentence the receiver
+reads (A4, A10); whether it reads A9's HDG is unverified. Asked where a faked true heading
+should go (the test suite, a live test mode, or the live feed), the operator chose the live
+feed: a magnetic heading is sent as HDT when no true one is known.
+
+- **The sentence:** HDT carries the true heading when one is known (A6's pick: true, or
+  magnetic + its own fresh variation). Otherwise it carries the magnetic heading with the bus's
+  deviation applied, labelled `T` (`nmea0183.hdt_heading`). HDG is no longer sent.
+- **What it costs:** that HDT is off by the local magnetic variation, which can be several
+  degrees, more at high latitudes. A6 and A9 refused this for that reason. The operator accepts
+  it. A receiver using it for anything that needs a true bearing gets the error with no sign.
+- **Rule 5 still holds inside the node:** `NavFix.heading_true_deg` still means true and is
+  None in this case; the substitution happens only in the outgoing NMEA 0183 sentence (a vendor
+  format, core). Nothing on the bus changes meaning.
+- **Made visible:** the dashboard's Nav feed shows "Magnetic sent as true" with a warn chip, and
+  the Send warning (D7) says the magnetic heading is sent as true, off by the local variation.
+  It is still may-disturb and still confirmed.
+- **Not done:** borrowing variation from PGN 127258 (D2 doesn't read it) to correct the value
+  first. That would turn this case into a real true heading, and is the natural next step.
+- **Unchanged:** A6's pick (a true source still wins), the staleness windows (a stale heading
+  sends no HDT), the rest of the sentences, A10's spelling, the rate, `MAX_DESTINATIONS`.
+- **Versions:** no contract change. nav-relay release 0.12.0, inward unchanged (0.4.0).
+  Dashboard 0.15.6 (warning and Nav feed text).
+
+### A12 — VTG carries the magnetic course (operator, 2026-11-11)
+
+The operator's reference capture (A10) fills VTG's magnetic course (`$IIVTG,039.3,T,025.3,M,…`,
+true minus a 14.0° E variation). The node left it empty.
+
+- **The field:** VTG's magnetic course is the true course minus `NavFix.variation_deg` (east
+  positive), to 0.1° in `ddd.d`, wrapping into [0, 360). It is filled only when both are fresh.
+  The variation is the one the picked heading source gives (A6), the same one that turns a
+  magnetic heading or course true. Otherwise the field stays empty, as before.
+- **Not done:** a variation from PGN 127258 (A11's next step would fill this field too).
+- **Unchanged:** the true course, the speeds, the mode, the fail-safe, A10's spelling, A11.
+- **Versions:** no contract change. nav-relay release 0.13.0, inward unchanged (0.4.0).

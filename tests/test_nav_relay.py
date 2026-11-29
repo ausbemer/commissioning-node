@@ -177,49 +177,78 @@ def test_gga_with_a_fix() -> None:
     fix = interfaces.NavFix(lat=48.1173, lon=-11.5166667,
                             utc=calendar.timegm((1994, 3, 23, 12, 35, 19)) + 0.25)
     s = nmea0183.gga(fix)
-    body = "GPGGA,123519.2,4807.0380,N,01131.0000,W,2,28,0.61,-24.72,M,-33.13,M,,"
+    body = "IIGGA,123519.2,4807.0380,N,01131.0000,W,2,28,0.61,-24.72,M,-33.13,M,,"
     assert s == f"${body}*{nmea0183.checksum(body)}\r\n"
     assert len(s) <= nmea0183.MAX_LEN
 
 
 def test_gga_without_a_fix_is_quality_0_with_nothing_in_it() -> None:
     s = nmea0183.gga(interfaces.NavFix(sog_kn=3.0, cog_true_deg=10.0))
-    assert s.startswith("$GPGGA,,,,,,0,,,,,,,,*")
+    assert s.startswith("$IIGGA,,,,,,0,,,,,,,,*")
 
 
 def test_time_rounds_to_tenths_once() -> None:
     utc = calendar.timegm((2026, 11, 10, 19, 0, 0)) + 0.3      # 0.3 is 0.29999… in binary
-    assert nmea0183.gga(interfaces.NavFix(utc=utc)).startswith("$GPGGA,190000.3,")
+    assert nmea0183.gga(interfaces.NavFix(utc=utc)).startswith("$IIGGA,190000.3,")
     late = calendar.timegm((2026, 12, 31, 23, 59, 59)) + 0.96   # carries into the new year
-    assert nmea0183.zda(interfaces.NavFix(utc=late)).startswith("$GPZDA,000000.0,01,01,2027,00,00*")
+    assert nmea0183.zda(interfaces.NavFix(utc=late)).startswith("$IIZDA,000000.0,01,01,2027,00,00*")
 
 
 def test_vtg() -> None:
-    body = "GPVTG,84.4,T,,M,22.4,N,41.48,K,D"
+    body = "IIVTG,084.4,T,,M,22.40,N,41.48,K,D"
     s = nmea0183.vtg(interfaces.NavFix(sog_kn=22.4, cog_true_deg=84.4))
     assert s == f"${body}*{nmea0183.checksum(body)}\r\n"
-    assert nmea0183.vtg(interfaces.NavFix(sog_kn=1.0)).startswith("$GPVTG,,T,,M,1.0,N,1.85,K,D*")
-    assert nmea0183.vtg(interfaces.NavFix()).startswith("$GPVTG,,T,,M,,N,,K,N*")
+    assert nmea0183.vtg(interfaces.NavFix(sog_kn=1.0)).startswith("$IIVTG,,T,,M,1.00,N,1.85,K,D*")
+    assert nmea0183.vtg(interfaces.NavFix()).startswith("$IIVTG,,T,,M,,N,,K,N*")
 
+
+
+def test_vtg_fills_the_magnetic_course_from_a_known_variation() -> None:
+    """ADR-0010 A12: as in the capture, 039.3 T with 14.0 E variation is 025.3 M."""
+    s = nmea0183.vtg(interfaces.NavFix(cog_true_deg=39.3, sog_kn=0.02, variation_deg=14.0))
+    assert s == "$IIVTG,039.3,T,025.3,M,0.02,N,0.04,K,D*3A\r\n"          # the capture, byte for byte
+    s = nmea0183.vtg(interfaces.NavFix(cog_true_deg=259.4, sog_kn=0.1, variation_deg=-14.8))
+    assert s.startswith("$IIVTG,259.4,T,274.2,M,")                        # west variation
+    assert nmea0183.vtg(interfaces.NavFix(cog_true_deg=5.0, variation_deg=10.0)).startswith("$IIVTG,005.0,T,355.0,M,")
+    assert nmea0183.vtg(interfaces.NavFix(cog_true_deg=5.0)).startswith("$IIVTG,005.0,T,,M,")  # none known
+    assert nmea0183.vtg(interfaces.NavFix(sog_kn=1.0, variation_deg=3.0)).startswith("$IIVTG,,T,,M,1.00,N,")
+    # End to end: a magnetic compass with its own variation fills it; the COG/SOG PGN's course is true.
+    rad = math.radians
+    mag = reading(127250, {"heading": rad(100), "deviation": None, "variation": rad(-14.8),
+                           "reference": "magnetic"}, at=100.0)
+    cs = reading(129026, {"reference": "true", "cog": rad(259.4), "sog": 0.1 / 1.943844}, at=100.0)
+    fix, _ = current_fix([mag, cs], 100.2)
+    assert "$IIVTG,259.4,T,274.2,M,0.10,N," in nmea0183.datagram(fix).decode()
 
 def test_rounding_never_prints_60_minutes_or_360_degrees() -> None:
     s = nmea0183.gga(interfaces.NavFix(lat=1.99999999, lon=-179.999999999))
     assert ",0200.0000,N,18000.0000,W," in s
-    assert nmea0183.vtg(interfaces.NavFix(cog_true_deg=359.96)).startswith("$GPVTG,0.0,T,")
-    assert nmea0183.hdt(interfaces.NavFix(heading_true_deg=359.97)).startswith("$HCHDT,0.0,T*")
+    assert nmea0183.vtg(interfaces.NavFix(cog_true_deg=359.96)).startswith("$IIVTG,000.0,T,")
+    assert nmea0183.hdt(interfaces.NavFix(heading_true_deg=359.97)).startswith("$IIHDT,000.0,T*")
 
 
 def test_gga_hdt_vtg_zda_in_that_order() -> None:
-    assert nmea0183.hdt(interfaces.NavFix(heading_true_deg=274.07)).startswith("$HCHDT,274.1,T*")
-    assert nmea0183.hdt(interfaces.NavFix(heading_mag_deg=12.0)) is None    # no HDG
+    assert nmea0183.hdt(interfaces.NavFix(heading_true_deg=274.07)).startswith("$IIHDT,274.1,T*")
+    assert nmea0183.hdt(interfaces.NavFix(heading_mag_deg=12.0)).startswith("$IIHDT,012.0,T*")  # A11
     assert nmea0183.hdt(interfaces.NavFix()) is None
     full = nmea0183.datagram(interfaces.NavFix(lat=1.0, lon=2.0, sog_kn=3.0, cog_true_deg=4.0,
                                                heading_true_deg=5.0, heading_mag_deg=6.0,
                                                variation_deg=-1.0, utc=0.0)).decode()
-    assert [line[1:6] for line in full.split("\r\n") if line] == ["GPGGA", "HCHDT", "GPVTG", "GPZDA"]
+    assert [line[1:6] for line in full.split("\r\n") if line] == ["IIGGA", "IIHDT", "IIVTG", "IIZDA"]
     assert nmea0183.zda(interfaces.NavFix()) is None
     bare = nmea0183.datagram(interfaces.NavFix()).decode()
-    assert [line[1:6] for line in bare.split("\r\n") if line] == ["GPGGA", "GPVTG"]
+    assert [line[1:6] for line in bare.split("\r\n") if line] == ["IIGGA", "IIVTG"]
+
+
+
+def test_the_receivers_capture_byte_for_byte() -> None:
+    """Lines from the operator's reference capture (A10) come out the same, checksum included."""
+    assert nmea0183.hdt(interfaces.NavFix(heading_true_deg=95.0)) == "$IIHDT,095.0,T*2E\r\n"
+    assert nmea0183.hdt(interfaces.NavFix(heading_true_deg=94.9)) == "$IIHDT,094.9,T*26\r\n"
+    assert nmea0183.zda(interfaces.NavFix(utc=calendar.timegm((2025, 7, 1, 16, 49, 43)))) \
+        == f"$IIZDA,164943.0,01,07,2025,00,00*{nmea0183.checksum('IIZDA,164943.0,01,07,2025,00,00')}\r\n"
+    vtg = nmea0183.vtg(interfaces.NavFix(cog_true_deg=39.3, sog_kn=0.02))
+    assert vtg.startswith("$IIVTG,039.3,T,,M,0.02,N,0.04,K,D*")     # magnetic course not known
 
 
 # -- the policy: freshness and source selection --------------------------------------------------
@@ -254,11 +283,38 @@ def test_a_true_heading_wins_over_a_lower_magnetic_only_source() -> None:
     fix, sources = current_fix([true90, mag_only, true16], 100.2)
     assert fix.heading_true_deg == pytest.approx(95.0) and fix.heading_mag_deg is None
     assert {(s.source, s.selected) for s in sources} == {(2, False), (16, True), (90, False)}
-    assert "$HCHDT,95.0,T*" in nmea0183.datagram(fix).decode()
-    # A stale true source doesn't count: back to the lowest fresh one, magnetic only, no HDT.
+    assert "$IIHDT,095.0,T*" in nmea0183.datagram(fix).decode()
+    # A stale true source doesn't count: back to the lowest fresh one, magnetic only, sent as HDT (A11).
     stale16 = reading(127250, {"heading": rad(95), "reference": "true"}, at=90.0, source=16)
     fix, _ = current_fix([mag_only, stale16], 100.2)
     assert fix.heading_true_deg is None and fix.heading_mag_deg == pytest.approx(100.0)
+    text = nmea0183.datagram(fix).decode()
+    assert "$IIHDT,100.0,T*" in text and "HDG" not in text        # magnetic labelled true (A11)
+
+
+def test_a_magnetic_only_heading_is_sent_as_hdt() -> None:
+    """ADR-0010 A11 (the operator's ruling, replaces A9's HDG): with no true heading, the magnetic
+    heading (deviation applied) goes out as HDT. A true heading still wins, and NavFix keeps them apart."""
+    assert nmea0183.hdt(interfaces.NavFix(heading_mag_deg=359.97)) \
+        == f"$IIHDT,000.0,T*{nmea0183.checksum('IIHDT,000.0,T')}\r\n"
+    assert nmea0183.hdt(interfaces.NavFix(heading_true_deg=5.0, heading_mag_deg=6.0)).startswith("$IIHDT,005.0,T*")
+    assert nmea0183.hdt(interfaces.NavFix()) is None
+    assert not hasattr(nmea0183, "hdg")                                # never HDG any more
+    rad = math.radians
+    mag = reading(127250, {"heading": rad(100), "deviation": rad(-2), "variation": None,
+                           "reference": "magnetic"}, at=100.0, source=2)
+    fix, _ = current_fix([mag], 100.2)
+    assert fix.heading_true_deg is None and fix.heading_mag_deg == pytest.approx(98.0)
+    lines = [ln for ln in nmea0183.datagram(fix).decode().split("\r\n") if ln]
+    assert [ln[1:6] for ln in lines] == ["IIGGA", "IIHDT", "IIVTG"]
+    assert lines[1].startswith("$IIHDT,098.0,T*")
+    # With its own variation the same compass gives a real true heading, and that is what's sent.
+    mag.values["variation"] = rad(3)
+    fix, _ = current_fix([mag], 100.2)
+    assert "$IIHDT,101.0,T*" in nmea0183.datagram(fix).decode()
+    # A stale heading still sends no heading at all (fail-safe unchanged).
+    fix, _ = current_fix([mag], 200.0)
+    assert "HDT" not in nmea0183.datagram(fix).decode()
 
 
 def test_magnetic_becomes_true_only_with_a_fresh_variation() -> None:
@@ -389,7 +445,7 @@ def test_nothing_is_sent_until_an_operator_picks_a_scanned_host() -> None:
     sender.step()
     (address, port, payload), = sink.sent
     assert (address, port) == (PLOTTER, 2947)
-    assert payload.decode().startswith("$GPGGA,,0130.0000,N,00230.0000,E,2,28,0.61,")
+    assert payload.decode().startswith("$IIGGA,,0130.0000,N,00230.0000,E,2,28,0.61,")
 
 
 def test_a_stale_position_is_sent_as_no_fix() -> None:
@@ -401,7 +457,7 @@ def test_a_stale_position_is_sent_as_no_fix() -> None:
     clock.t += 1.5
     sender.step()
     text = sink.sent[-1][2].decode()
-    assert text.startswith("$GPGGA,,,,,,0,") and "$GPVTG,,T,,M,,N,,K,N*" in text and "HDT" not in text
+    assert text.startswith("$IIGGA,,,,,,0,") and "$IIVTG,,T,,M,,N,,K,N*" in text and "HDT" not in text
 
 
 def peers(*entries: tuple[str, str], period_s: float = 10.0) -> interfaces.TailnetPeers:
@@ -434,7 +490,7 @@ def test_sending_to_a_tailnet_peer_needs_no_scan() -> None:
     feed(reader, source, [(can_id(129025, 10), position(1.5, 2.5))])
     sender.step()
     (address, port, payload), = sink.sent
-    assert (address, port) == (TABLET, 2947) and payload.decode().startswith("$GPGGA,")
+    assert (address, port) == (TABLET, 2947) and payload.decode().startswith("$IIGGA,")
     statuses = record(node.bus, interfaces.NAV_STATUS)
     main.tick(node)
     dest, = interfaces.NavStatus.model_validate(statuses[-1]).destinations

@@ -638,8 +638,8 @@ def _fix_facts(fix: dict) -> list[tuple[str, str]]:
     if ht is not None:
         heading = f'<span class="mono">{ht:.1f}° T</span> <span class="muted">HDT</span>'
     elif hm is not None:
-        heading = (f'<span class="mono">{hm:.1f}° M</span> <span class="muted">not sent: no variation on '
-                   'the bus, so no true heading for HDT</span>')
+        heading = (f'<span class="mono">{hm:.1f}° M</span> <span class="chip warn">Magnetic sent as true</span> '
+                   '<span class="muted">no variation on the bus, so HDT is off by the local variation</span>')
     else:
         heading = none
     if ht is not None or hm is not None:

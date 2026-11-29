@@ -1,16 +1,18 @@
-"""NMEA 0183 wire format — the sentences sent to a destination (ADR-0010 D3, A4). Pure.
+"""NMEA 0183 wire format — the sentences sent to a destination (ADR-0010 D3, A4, A10, A11, A12). Pure.
 
 A vendor wire format, so it lives in core (rule 16). What is fresh enough to send is decided
 by `interface.current_fix`. This only spells out the result, in the shape of the operator's
-known-good feed (ADR-0010 A4: the string builders of their `collab2.py` mothership script):
+known-good feed (ADR-0010 A4: the string builders of their `collab2.py` mothership script), in
+the spelling of the receiver's capture (A10: talker `II`, angles `ddd.d`, speed in knots to 0.01):
 
-- `$GPGGA` always: quality 2 with the position and the feed's fixed satellite, HDOP and
+- `$IIGGA` always: quality 2 with the position and the feed's fixed satellite, HDOP and
   altitude fields, or quality 0 with all of those empty when the position isn't fresh (an
   explicit "no fix", never the last position).
-- `$HCHDT` when a true heading is known (true, or magnetic + a fresh variation). A
-  magnetic-only heading is not sent.
-- `$GPVTG` always: course true and speed, mode D; each empty when stale (mode N when both are).
-- `$GPZDA` when the UTC time is fresh: time, date, zone 00,00.
+- `$IIHDT` when a heading is known: the true heading (true, or magnetic + a fresh variation),
+  else the magnetic heading with deviation applied, labelled T anyway (A11, the operator's
+  ruling: off by the local variation; replaces A9's HDG).
+- `$IIVTG` always: course true, course magnetic when a variation is known (A12), and speed, mode D; each empty when stale (mode N when both are).
+- `$IIZDA` when the UTC time is fresh: time, date, zone 00,00.
 
 Sent in that order. Each sentence is at most 82 characters including CRLF, with its checksum.
 """
@@ -21,6 +23,10 @@ import time
 from interfaces import NavFix
 
 MAX_LEN = 82
+
+#: Talker ID on every sentence, as in the operator's reference capture (A10), which replaced
+#: `collab2.py`'s GP/HC.
+TALKER = "II"
 
 #: GGA's satellites, HDOP, altitude and geoid separation. Not among the PGNs read (D2), so
 #: these are fixed placeholders copied from the operator's known-good feed (A4), sent only with
@@ -60,8 +66,9 @@ def _lon(v: float) -> tuple[str, str]:
 
 
 def _angle(v: float | None) -> str:
-    """A bearing to 0.1°, in [0, 360): 359.96 rounds to 0.0, never 360.0."""
-    return "" if v is None else f"{round(v, 1) % 360.0:.1f}"
+    """A bearing to 0.1°, in [0, 360), three digits before the point (A10): 95 is 095.0, and
+    359.96 rounds to 000.0, never 360.0."""
+    return "" if v is None else f"{round(v, 1) % 360.0:05.1f}"
 
 
 def _num(v: float | None, places: int = 1) -> str:
@@ -83,26 +90,37 @@ def _hhmmss(utc: float | None) -> str:
 
 def gga(fix: NavFix) -> str:
     if fix.lat is None or fix.lon is None:
-        return _sentence(f"GPGGA,{_hhmmss(fix.utc)},,,,,0,,,,,,,,")
+        return _sentence(f"{TALKER}GGA,{_hhmmss(fix.utc)},,,,,0,,,,,,,,")
     lat, ns = _lat(fix.lat)
     lon, ew = _lon(fix.lon)
-    return _sentence(f"GPGGA,{_hhmmss(fix.utc)},{lat},{ns},{lon},{ew},"
+    return _sentence(f"{TALKER}GGA,{_hhmmss(fix.utc)},{lat},{ns},{lon},{ew},"
                      f"{GGA_QUALITY},{GGA_PLACEHOLDERS},,")
 
 
+def hdt_heading(fix: NavFix) -> float | None:
+    """The heading HDT carries: the true heading, else the magnetic one (A11). A magnetic value
+    here is NOT true: it is off by the local variation, which the bus didn't give. The operator
+    ruled that the receiver gets it as HDT anyway. `NavFix` still keeps the two apart."""
+    return fix.heading_true_deg if fix.heading_true_deg is not None else fix.heading_mag_deg
+
+
 def hdt(fix: NavFix) -> str | None:
-    if fix.heading_true_deg is None:
+    heading = hdt_heading(fix)
+    if heading is None:
         return None
-    return _sentence(f"HCHDT,{_angle(fix.heading_true_deg)},T")
+    return _sentence(f"{TALKER}HDT,{_angle(heading)},T")
 
 
 def vtg(fix: NavFix) -> str:
-    """Course true and speed in knots (0.1) and km/h (0.01); the magnetic course is left
-    empty. Mode N with every field empty when neither is fresh."""
+    """Course true, course magnetic, and speed in knots and km/h, both to 0.01 (A10). The
+    magnetic course is the true course minus the fresh variation (east positive) the heading
+    source gave (A12), else empty. Mode N with every field empty when neither is fresh."""
     if fix.sog_kn is None and fix.cog_true_deg is None:
-        return _sentence("GPVTG,,T,,M,,N,,K,N")
+        return _sentence(f"{TALKER}VTG,,T,,M,,N,,K,N")
     kmh = None if fix.sog_kn is None else fix.sog_kn * 1.852
-    return _sentence(f"GPVTG,{_angle(fix.cog_true_deg)},T,,M,{_num(fix.sog_kn)},N,"
+    cog_mag = (None if fix.cog_true_deg is None or fix.variation_deg is None
+               else (fix.cog_true_deg - fix.variation_deg) % 360.0)
+    return _sentence(f"{TALKER}VTG,{_angle(fix.cog_true_deg)},T,{_angle(cog_mag)},M,{_num(fix.sog_kn, 2)},N,"
                      f"{_num(kmh, 2)},K,D")
 
 
@@ -110,10 +128,10 @@ def zda(fix: NavFix) -> str | None:
     if fix.utc is None:
         return None
     t, _ = _tenths(fix.utc)
-    return _sentence(f"GPZDA,{_hhmmss(fix.utc)},{time.strftime('%d,%m,%Y', t)},00,00")
+    return _sentence(f"{TALKER}ZDA,{_hhmmss(fix.utc)},{time.strftime('%d,%m,%Y', t)},00,00")
 
 
 def datagram(fix: NavFix) -> bytes:
-    """Everything for one send: GGA, HDT if a true heading is known, VTG, ZDA if the time is."""
+    """Everything for one send: GGA, HDT if any heading is known (A11), VTG, ZDA if the time is."""
     parts = [gga(fix), hdt(fix), vtg(fix), zda(fix)]
     return "".join(p for p in parts if p).encode("ascii")
